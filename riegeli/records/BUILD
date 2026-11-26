@@ -84,6 +84,7 @@ cc_library(
         "//riegeli/chunk_encoding:transpose_encoder",
         "//riegeli/messages:serialize_message",
         "@com_google_absl//absl/base:core_headers",
+        "@com_google_absl//absl/base:no_destructor",
         "@com_google_absl//absl/container:chunked_queue",
         "@com_google_absl//absl/container:flat_hash_set",
         "@com_google_absl//absl/log:absl_check",
