@@ -71,9 +71,9 @@ inline bool JoiningReaderBase::OpenShardInternal() {
   ABSL_DCHECK(shard_is_open())
       << "Failed postcondition of JoiningReaderBase::OpenShardImpl(): "
          "shard not opened";
-  if (read_all_hint_) {
+  if (hinted_read_all_) {
     Reader* shard = ShardReader();
-    shard->SetReadAllHint(true);
+    shard->HintReadAll();
   }
   return true;
 }
@@ -140,14 +140,14 @@ absl::Status JoiningReaderBase::AnnotateOverShard(absl::Status status) {
   return status;
 }
 
-void JoiningReaderBase::SetReadAllHintImpl(bool read_all_hint) {
+void JoiningReaderBase::HintReadAllImpl() {
   if (ABSL_PREDICT_FALSE(!ok())) return;
-  read_all_hint_ = read_all_hint;
+  hinted_read_all_ = true;
   Reader* shard = ShardReader();
   if (!shard_is_open(shard)) return;
   BehindScratch behind_scratch(this);
   SyncBuffer(*shard);
-  shard->SetReadAllHint(read_all_hint_);
+  shard->HintReadAll();
   MakeBuffer(*shard);
 }
 

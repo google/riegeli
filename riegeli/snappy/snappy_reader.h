@@ -243,9 +243,13 @@ template <typename Src, typename Dest,
 inline absl::Status SnappyDecompress(Src&& src, Dest&& dest) {
   DependencyRef<Reader*, Src> src_dep(std::forward<Src>(src));
   DependencyRef<Writer*, Dest> dest_dep(std::forward<Dest>(dest));
-  if (src_dep.IsOwning()) src_dep->SetReadAllHint(true);
+  if (src_dep.IsOwning()) src_dep->HintReadAll();
   if (dest_dep.IsOwning()) {
-    dest_dep->SetWriteSizeHint(SnappyUncompressedSize(*src_dep));
+    const std::optional<size_t> uncompressed_size =
+        SnappyUncompressedSize(*src_dep);
+    if (uncompressed_size != std::nullopt) {
+      dest_dep->HintWriteLength(*uncompressed_size);
+    }
   }
   absl::Status status =
       snappy_internal::SnappyDecompressImpl(*src_dep, *dest_dep);

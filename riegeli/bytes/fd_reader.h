@@ -261,7 +261,7 @@ class FdReaderBase : public BufferedReader {
   void Done() override;
   absl::Status AnnotateStatusImpl(absl::Status status) override;
 #ifndef _WIN32
-  void SetReadAllHintImpl(bool read_all_hint) override;
+  void HintReadAllImpl() override;
 #endif
   bool ReadInternal(size_t min_length, size_t max_length, char* dest) override;
 #ifndef _WIN32

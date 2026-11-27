@@ -86,11 +86,11 @@ inline bool SplittingWriterBase::OpenShardInternal() {
          "shard not opened";
   shard_pos_limit_ = SaturatingAdd(start_pos(), *size_limit);
   Writer* shard = ShardWriter();
-  Position limit_hint = shard_pos_limit_;
-  if (size_hint_ != std::nullopt) {
-    limit_hint = UnsignedMin(limit_hint, *size_hint_);
+  Position hinted_limit = shard_pos_limit_;
+  if (hinted_size_ != std::nullopt) {
+    hinted_limit = UnsignedMin(hinted_limit, *hinted_size_);
   }
-  shard->SetWriteSizeHint(SaturatingSub(limit_hint, start_pos()));
+  shard->HintWriteLength(SaturatingSub(hinted_limit, start_pos()));
   return true;
 }
 
@@ -158,23 +158,15 @@ absl::Status SplittingWriterBase::AnnotateOverShard(absl::Status status) {
   return status;
 }
 
-void SplittingWriterBase::SetWriteSizeHintImpl(
-    std::optional<Position> write_size_hint) {
+void SplittingWriterBase::HintWriteLengthImpl(Position hinted_length) {
   if (ABSL_PREDICT_FALSE(!ok())) return;
-  if (write_size_hint == std::nullopt) {
-    size_hint_ = std::nullopt;
-  } else {
-    size_hint_ = SaturatingAdd(pos(), *write_size_hint);
-  }
+  hinted_size_ = SaturatingAdd(pos(), hinted_length);
   Writer* shard = ShardWriter();
   if (!shard_is_open(shard)) return;
   BehindScratch behind_scratch(this);
   SyncBuffer(*shard);
-  Position limit_hint = shard_pos_limit_;
-  if (size_hint_ != std::nullopt) {
-    limit_hint = UnsignedMin(limit_hint, *size_hint_);
-  }
-  shard->SetWriteSizeHint(SaturatingSub(limit_hint, start_pos()));
+  const Position hinted_limit = UnsignedMin(shard_pos_limit_, *hinted_size_);
+  shard->HintWriteLength(SaturatingSub(hinted_limit, start_pos()));
   MakeBuffer(*shard);
 }
 

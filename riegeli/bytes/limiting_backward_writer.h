@@ -262,7 +262,8 @@ class LimitingBackwardWriter : public LimitingBackwardWriterBase {
 
  protected:
   void Done() override;
-  void SetWriteSizeHintImpl(std::optional<Position> write_size_hint) override;
+  void PledgeWriteLengthImpl(Position pledged_length) override;
+  void HintWriteLengthImpl(Position hinted_length) override;
   bool FlushImpl(FlushType flush_type) override;
 
  private:
@@ -387,14 +388,29 @@ void LimitingBackwardWriter<Dest>::Done() {
 }
 
 template <typename Dest>
-void LimitingBackwardWriter<Dest>::SetWriteSizeHintImpl(
-    std::optional<Position> write_size_hint) {
+void LimitingBackwardWriter<Dest>::PledgeWriteLengthImpl(
+    Position pledged_length) {
   if (dest_.IsOwning() && !exact()) {
+    if (ABSL_PREDICT_FALSE(!ok())) return;
     if (ABSL_PREDICT_FALSE(!SyncBuffer(*dest_))) return;
-    dest_->SetWriteSizeHint(
-        write_size_hint == std::nullopt
-            ? std::nullopt
-            : std::make_optional(UnsignedMin(*write_size_hint, max_length())));
+    if (pledged_length <= max_length()) {
+      dest_->PledgeWriteLength(pledged_length);
+    } else {
+      // Writing proceeds up to the limit and fails unless the limit is raised
+      // later. Forwarding `max_length()` as a length hint bounds preallocation
+      // while allowing a raised limit to succeed.
+      dest_->HintWriteLength(max_length());
+    }
+    MakeBuffer(*dest_);
+  }
+}
+
+template <typename Dest>
+void LimitingBackwardWriter<Dest>::HintWriteLengthImpl(Position hinted_length) {
+  if (dest_.IsOwning() && !exact()) {
+    if (ABSL_PREDICT_FALSE(!ok())) return;
+    if (ABSL_PREDICT_FALSE(!SyncBuffer(*dest_))) return;
+    dest_->HintWriteLength(UnsignedMin(hinted_length, max_length()));
     MakeBuffer(*dest_);
   }
 }
