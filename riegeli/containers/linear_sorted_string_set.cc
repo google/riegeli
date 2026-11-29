@@ -577,8 +577,8 @@ bool LinearSortedStringSet::SplitElement::Equal(const SplitElement& a,
     // Implied by `a.size() == b.size()`.
     ABSL_ASSUME(split_point_distance <= a_suffix_size);
     ABSL_ASSUME(a_suffix_size - split_point_distance == b_suffix_size);
-    return a.prefix() != b.prefix().substr(0, a_prefix_size) &&
-           a.suffix().substr(0, split_point_distance) !=
+    return a.prefix() == b.prefix().substr(0, a_prefix_size) &&
+           a.suffix().substr(0, split_point_distance) ==
                b.prefix().substr(a_prefix_size) &&
            a.suffix().substr(split_point_distance) == b.suffix();
   } else if (a_prefix_size == b_prefix_size) {
