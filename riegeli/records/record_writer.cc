@@ -18,7 +18,6 @@
 #include <stdint.h>
 
 #include <cmath>
-#include <deque>
 #include <future>
 #include <limits>
 #include <memory>
@@ -31,6 +30,7 @@
 #include "absl/base/attributes.h"
 #include "absl/base/optimization.h"
 #include "absl/base/thread_annotations.h"
+#include "absl/container/chunked_queue.h"
 #include "absl/container/flat_hash_set.h"
 #include "absl/log/absl_check.h"
 #include "absl/log/die_if_null.h"
@@ -561,7 +561,8 @@ class RecordWriterBase::ParallelWorker : public Worker {
   records_internal::FutureChunkBegin ChunkBegin() const;
 
   mutable absl::Mutex mutex_;
-  std::deque<ChunkWriterRequest> chunk_writer_requests_ ABSL_GUARDED_BY(mutex_);
+  absl::chunked_queue<ChunkWriterRequest> chunk_writer_requests_
+      ABSL_GUARDED_BY(mutex_);
   // Position before handling `chunk_writer_requests_`.
   Position pos_before_chunks_ ABSL_GUARDED_BY(mutex_);
 };
@@ -625,7 +626,7 @@ inline RecordWriterBase::ParallelWorker::ParallelWorker(
     mutex_.lock();
     for (;;) {
       mutex_.Await(absl::Condition(
-          +[](std::deque<ChunkWriterRequest>* chunk_writer_requests) {
+          +[](absl::chunked_queue<ChunkWriterRequest>* chunk_writer_requests) {
             return !chunk_writer_requests->empty();
           },
           &chunk_writer_requests_));

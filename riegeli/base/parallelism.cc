@@ -16,11 +16,11 @@
 
 #include <stddef.h>
 
-#include <deque>
 #include <thread>
 #include <utility>
 
 #include "absl/base/thread_annotations.h"
+#include "absl/container/chunked_queue.h"
 #include "absl/functional/any_invocable.h"
 #include "absl/log/absl_check.h"
 #include "absl/synchronization/mutex.h"

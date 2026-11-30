@@ -17,10 +17,9 @@
 
 #include <stddef.h>
 
-#include <deque>
-
 #include "absl/base/attributes.h"
 #include "absl/base/thread_annotations.h"
+#include "absl/container/chunked_queue.h"
 #include "absl/functional/any_invocable.h"
 #include "absl/synchronization/mutex.h"
 
@@ -46,7 +45,8 @@ class ThreadPool {
   bool exiting_ ABSL_GUARDED_BY(mutex_) = false;
   size_t num_threads_ ABSL_GUARDED_BY(mutex_) = 0;
   size_t num_idle_threads_ ABSL_GUARDED_BY(mutex_) = 0;
-  std::deque<absl::AnyInvocable<void() &&>> tasks_ ABSL_GUARDED_BY(mutex_);
+  absl::chunked_queue<absl::AnyInvocable<void() &&>> tasks_
+      ABSL_GUARDED_BY(mutex_);
 };
 
 }  // namespace riegeli::internal
