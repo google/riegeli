@@ -172,6 +172,12 @@ absl::Status RecordWriterBase::Options::FromString(absl::string_view text) {
   return compressor_options_.FromString(compressor_text);
 }
 
+void RecordWriterBase::FutureStatus::SetError(absl::Status status) {
+  std::promise<absl::Status> promise;
+  promise.set_value(std::move(status));
+  future_ = promise.get_future();
+}
+
 class RecordWriterBase::Worker {
  public:
   explicit Worker(ChunkWriter* chunk_writer, Options&& options);
@@ -478,10 +484,8 @@ bool RecordWriterBase::SerialWorker::Flush(FlushType flush_type) {
 
 RecordWriterBase::FutureStatus RecordWriterBase::SerialWorker::FutureFlush(
     FlushType flush_type) {
-  std::promise<absl::Status> promise;
-  promise.set_value(ABSL_PREDICT_TRUE(Flush(flush_type)) ? absl::OkStatus()
-                                                         : status());
-  return promise.get_future();
+  if (ABSL_PREDICT_FALSE(!Flush(flush_type))) return FutureStatus(status());
+  return FutureStatus();
 }
 
 FutureRecordPosition RecordWriterBase::SerialWorker::LastPos() const {
@@ -770,7 +774,7 @@ bool RecordWriterBase::ParallelWorker::Flush(FlushType flush_type) {
 RecordWriterBase::FutureStatus RecordWriterBase::ParallelWorker::FutureFlush(
     FlushType flush_type) {
   std::promise<absl::Status> done_promise;
-  FutureStatus done_future = done_promise.get_future();
+  FutureStatus done_future(done_promise.get_future());
   {
     absl::MutexLock lock(
         mutex_, absl::Condition(this, &ParallelWorker::HasCapacityForRequest));
@@ -1033,34 +1037,22 @@ bool RecordWriterBase::Flush(FlushType flush_type) {
 
 RecordWriterBase::FutureStatus RecordWriterBase::FutureFlush(
     FlushType flush_type) {
-  if (ABSL_PREDICT_FALSE(!ok())) {
-    std::promise<absl::Status> promise;
-    promise.set_value(status());
-    return promise.get_future();
-  }
+  if (ABSL_PREDICT_FALSE(!ok())) return FutureStatus(status());
   if (chunk_size_so_far_ > 0) {
     if (std::holds_alternative<LastRecordIsValid>(last_record_)) {
       last_record_ = LastRecordIsValidAt{worker_->LastPos()};
     }
     if (ABSL_PREDICT_FALSE(!worker_->CloseChunk())) {
       FailWithoutAnnotation(worker_->status());
-      std::promise<absl::Status> promise;
-      promise.set_value(status());
-      return promise.get_future();
+      return FutureStatus(status());
     }
   }
   if (ABSL_PREDICT_FALSE(!worker_->MaybePadToFinalBoundary())) {
     FailWithoutAnnotation(worker_->status());
-    std::promise<absl::Status> promise;
-    promise.set_value(status());
-    return promise.get_future();
+    return FutureStatus(status());
   }
   FutureStatus result;
-  if (flush_type == FlushType::kFromObject && !IsOwning()) {
-    std::promise<absl::Status> promise;
-    promise.set_value(absl::OkStatus());
-    result = promise.get_future();
-  } else {
+  if (flush_type != FlushType::kFromObject || IsOwning()) {
     result = worker_->FutureFlush(flush_type);
   }
   if (chunk_size_so_far_ > 0) {

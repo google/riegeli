@@ -26,6 +26,7 @@
 #include <variant>
 
 #include "absl/base/attributes.h"
+#include "absl/base/no_destructor.h"
 #include "absl/base/optimization.h"
 #include "absl/log/absl_check.h"
 #include "absl/status/status.h"
@@ -510,8 +511,46 @@ class RecordWriterBase : public Object {
     RecyclingPoolOptions recycling_pool_options_;
   };
 
-  // `get()` returns the resolved value. Can block.
-  using FutureStatus = std::shared_future<absl::Status>;
+  // Similar to `std::shared_future<absl::Status>`.
+  //
+  // `RecordWriter::FutureFlush()` returns `FutureStatus` instead of
+  // `absl::Status` so that with `parallelism > 0` flushing can proceed in
+  // background.
+  class FutureStatus {
+   public:
+    // Creates a `FutureStatus` already resolved to `absl::OkStatus()`.
+    FutureStatus() = default;
+
+    // Creates a `FutureStatus` already resolved to `status`.
+    explicit FutureStatus(absl::Status status) {
+      if (ABSL_PREDICT_FALSE(!status.ok())) SetError(std::move(status));
+    }
+
+    FutureStatus(const FutureStatus& that) = default;
+    FutureStatus& operator=(const FutureStatus& that) = default;
+
+    FutureStatus(FutureStatus&& that) noexcept = default;
+    FutureStatus& operator=(FutureStatus&& that) noexcept = default;
+
+    // Returns the resolved status. May block if returned by `RecordWriter` with
+    // `parallelism > 0`.
+    const absl::Status& get() const ABSL_ATTRIBUTE_LIFETIME_BOUND {
+      if (future_.valid()) return future_.get();
+      static const absl::NoDestructor<absl::Status> kOkStatus;
+      return *kOkStatus;
+    }
+
+   private:
+    friend class RecordWriterBase;  // For `FutureStatus(future)`.
+
+    explicit FutureStatus(std::future<absl::Status>&& future) noexcept
+        : future_(std::move(future)) {}
+
+    ABSL_ATTRIBUTE_COLD void SetError(absl::Status status);
+
+    // An invalid `future_` represents `absl::OkStatus()`.
+    std::shared_future<absl::Status> future_;
+  };
 
   ~RecordWriterBase() override;
 
