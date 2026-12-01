@@ -172,6 +172,12 @@ absl::Status RecordWriterBase::Options::FromString(absl::string_view text) {
   return compressor_options_.FromString(compressor_text);
 }
 
+void RecordWriterBase::FutureStatus::SetError(absl::Status status) {
+  std::promise<absl::Status> promise;
+  promise.set_value(std::move(status));
+  future_ = promise.get_future();
+}
+
 class RecordWriterBase::Worker {
  public:
   explicit Worker(ChunkWriter* chunk_writer, Options&& options);
@@ -226,8 +232,8 @@ class RecordWriterBase::Worker {
 
   std::unique_ptr<ChunkEncoder> MakeChunkEncoder();
   void EncodeSignature(Chunk& chunk);
-  bool EncodeMetadata(Chunk& chunk);
-  bool EncodeChunk(ChunkEncoder& chunk_encoder, Chunk& chunk);
+  absl::Status EncodeMetadata(Chunk& chunk);
+  static absl::Status EncodeChunk(ChunkEncoder& chunk_encoder, Chunk& chunk);
 
   ObjectState state_;
   Options options_;
@@ -251,8 +257,7 @@ inline RecordWriterBase::Worker::Worker(ChunkWriter* chunk_writer,
 
 RecordWriterBase::Worker::~Worker() {}
 
-bool RecordWriterBase::Worker::Close() {
-  if (ABSL_PREDICT_FALSE(!state_.is_open())) return state_.not_failed();
+inline bool RecordWriterBase::Worker::Close() {
   Done();
   return state_.MarkClosed();
 }
@@ -312,7 +317,7 @@ inline void RecordWriterBase::Worker::EncodeSignature(Chunk& chunk) {
   chunk.header = ChunkHeader(chunk.data, ChunkType::kFileSignature, 0, 0);
 }
 
-inline bool RecordWriterBase::Worker::EncodeMetadata(Chunk& chunk) {
+inline absl::Status RecordWriterBase::Worker::EncodeMetadata(Chunk& chunk) {
   TransposeEncoder transpose_encoder(
       options_.compressor_options(),
       TransposeEncoder::TuningOptions().set_recycling_pool_options(
@@ -322,7 +327,7 @@ inline bool RecordWriterBase::Worker::EncodeMetadata(Chunk& chunk) {
               ? !transpose_encoder.AddRecord(*options_.metadata())
               : !transpose_encoder.AddRecord(
                     *options_.serialized_metadata()))) {
-    return Fail(transpose_encoder.status());
+    return transpose_encoder.status();
   }
   ChainWriter<> data_writer(&chunk.data);
   ChunkType chunk_type;
@@ -330,14 +335,14 @@ inline bool RecordWriterBase::Worker::EncodeMetadata(Chunk& chunk) {
   uint64_t decoded_data_size;
   if (ABSL_PREDICT_FALSE(!transpose_encoder.EncodeAndClose(
           data_writer, chunk_type, num_records, decoded_data_size))) {
-    return Fail(transpose_encoder.status());
+    return transpose_encoder.status();
   }
   if (ABSL_PREDICT_FALSE(!data_writer.Close())) {
-    return Fail(data_writer.status());
+    return data_writer.status();
   }
   chunk.header =
       ChunkHeader(chunk.data, ChunkType::kFileMetadata, 0, decoded_data_size);
-  return true;
+  return absl::OkStatus();
 }
 
 template <typename Record>
@@ -361,23 +366,22 @@ inline bool RecordWriterBase::Worker::AddRecord(
   return true;
 }
 
-inline bool RecordWriterBase::Worker::EncodeChunk(ChunkEncoder& chunk_encoder,
-                                                  Chunk& chunk) {
-  if (ABSL_PREDICT_FALSE(!ok())) return false;
+inline absl::Status RecordWriterBase::Worker::EncodeChunk(
+    ChunkEncoder& chunk_encoder, Chunk& chunk) {
   ChunkType chunk_type;
   uint64_t num_records;
   uint64_t decoded_data_size;
   ChainWriter<> data_writer(&chunk.data);
   if (ABSL_PREDICT_FALSE(!chunk_encoder.EncodeAndClose(
           data_writer, chunk_type, num_records, decoded_data_size))) {
-    return Fail(chunk_encoder.status());
+    return chunk_encoder.status();
   }
   if (ABSL_PREDICT_FALSE(!data_writer.Close())) {
-    return Fail(data_writer.status());
+    return data_writer.status();
   }
   chunk.header =
       ChunkHeader(chunk.data, chunk_type, num_records, decoded_data_size);
-  return true;
+  return absl::OkStatus();
 }
 
 class RecordWriterBase::SerialWorker : public Worker {
@@ -443,7 +447,10 @@ bool RecordWriterBase::SerialWorker::WriteMetadata() {
     return true;
   }
   Chunk chunk;
-  if (ABSL_PREDICT_FALSE(!EncodeMetadata(chunk))) return false;
+  if (absl::Status status = EncodeMetadata(chunk);
+      ABSL_PREDICT_FALSE(!status.ok())) {
+    return Fail(std::move(status));
+  }
   if (ABSL_PREDICT_FALSE(!chunk_writer_->WriteChunk(chunk))) {
     return FailWithoutAnnotation(chunk_writer_->status());
   }
@@ -453,7 +460,10 @@ bool RecordWriterBase::SerialWorker::WriteMetadata() {
 bool RecordWriterBase::SerialWorker::CloseChunk() {
   if (ABSL_PREDICT_FALSE(!ok())) return false;
   Chunk chunk;
-  if (ABSL_PREDICT_FALSE(!EncodeChunk(*chunk_encoder_, chunk))) return false;
+  if (absl::Status status = EncodeChunk(*chunk_encoder_, chunk);
+      ABSL_PREDICT_FALSE(!status.ok())) {
+    return Fail(std::move(status));
+  }
   if (ABSL_PREDICT_FALSE(!chunk_writer_->WriteChunk(chunk))) {
     return FailWithoutAnnotation(chunk_writer_->status());
   }
@@ -478,10 +488,8 @@ bool RecordWriterBase::SerialWorker::Flush(FlushType flush_type) {
 
 RecordWriterBase::FutureStatus RecordWriterBase::SerialWorker::FutureFlush(
     FlushType flush_type) {
-  std::promise<absl::Status> promise;
-  promise.set_value(ABSL_PREDICT_TRUE(Flush(flush_type)) ? absl::OkStatus()
-                                                         : status());
-  return promise.get_future();
+  if (ABSL_PREDICT_FALSE(!Flush(flush_type))) return FutureStatus(status());
+  return FutureStatus();
 }
 
 FutureRecordPosition RecordWriterBase::SerialWorker::LastPos() const {
@@ -529,12 +537,12 @@ class RecordWriterBase::ParallelWorker : public Worker {
   bool WritePadding(Position padding) override;
 
  private:
-  struct ChunkPromises {
-    std::promise<ChunkHeader> chunk_header;
-    std::promise<Chunk> chunk;
+  struct EncodedChunk {
+    absl::Status status;
+    Chunk chunk;
   };
 
-  // A request to the chunk writer thread.
+  // A request to the chunk writer task.
   struct DoneRequest {
     std::promise<void> done;
   };
@@ -544,7 +552,7 @@ class RecordWriterBase::ParallelWorker : public Worker {
   };
   struct WriteChunkRequest {
     std::shared_future<ChunkHeader> chunk_header;
-    std::future<Chunk> chunk;
+    std::optional<EncodedChunk> encoded_chunk;
   };
   struct WritePaddingRequest {
     Position padding;
@@ -558,11 +566,17 @@ class RecordWriterBase::ParallelWorker : public Worker {
                    WritePaddingRequest, FlushRequest>;
 
   bool HasCapacityForRequest() const ABSL_EXCLUSIVE_LOCKS_REQUIRED(mutex_);
+  bool IsFrontRequestReady() const ABSL_EXCLUSIVE_LOCKS_REQUIRED(mutex_);
+  bool MaybeClaimWriter() ABSL_EXCLUSIVE_LOCKS_REQUIRED(mutex_);
+  void FinishEncodingChunk(WriteChunkRequest* request, absl::Status&& status,
+                           Chunk&& chunk);
+  void DrainRequests();
   records_internal::FutureChunkBegin ChunkBegin() const;
 
   mutable absl::Mutex mutex_;
   absl::chunked_queue<ChunkWriterRequest> chunk_writer_requests_
       ABSL_GUARDED_BY(mutex_);
+  bool writer_running_ ABSL_GUARDED_BY(mutex_) = false;
   // Position before handling `chunk_writer_requests_`.
   Position pos_before_chunks_ ABSL_GUARDED_BY(mutex_);
 };
@@ -571,86 +585,24 @@ inline RecordWriterBase::ParallelWorker::ParallelWorker(
     ChunkWriter* chunk_writer, Options&& options)
     : Worker(chunk_writer, std::move(options)),
       pos_before_chunks_(chunk_writer_->pos()) {
-  internal::ThreadPool::global().Schedule([this] {
-    struct Visitor {
-      bool operator()(DoneRequest& request) const {
-        request.done.set_value();
-        return false;
-      }
-
-      bool operator()(AnnotateStatusRequest& request) const {
-        request.done.set_value(
-            self->chunk_writer_->AnnotateStatus(request.status));
-        return true;
-      }
-
-      bool operator()(WriteChunkRequest& request) const {
-        // If `!ok()`, the chunk must still be waited for, to ensure that the
-        // chunk encoder thread exits before the chunk writer thread responds to
-        // `DoneRequest`.
-        const Chunk chunk = request.chunk.get();
-        if (ABSL_PREDICT_FALSE(!self->ok())) return true;
-        if (ABSL_PREDICT_FALSE(!self->chunk_writer_->WriteChunk(chunk))) {
-          self->FailWithoutAnnotation(self->chunk_writer_->status());
-        }
-        return true;
-      }
-
-      bool operator()(WritePaddingRequest& request) const {
-        if (ABSL_PREDICT_FALSE(!self->ok())) return true;
-        if (ABSL_PREDICT_FALSE(
-                !self->chunk_writer_->WritePadding(request.padding))) {
-          self->FailWithoutAnnotation(self->chunk_writer_->status());
-        }
-        return true;
-      }
-
-      bool operator()(FlushRequest& request) const {
-        if (ABSL_PREDICT_FALSE(!self->ok())) {
-          request.done.set_value(self->status());
-          return true;
-        }
-        if (ABSL_PREDICT_FALSE(
-                !self->chunk_writer_->Flush(request.flush_type))) {
-          self->FailWithoutAnnotation(self->chunk_writer_->status());
-          request.done.set_value(self->status());
-          return true;
-        }
-        request.done.set_value(absl::OkStatus());
-        return true;
-      }
-
-      ParallelWorker* self;
-    };
-
-    mutex_.lock();
-    for (;;) {
-      mutex_.Await(absl::Condition(
-          +[](absl::chunked_queue<ChunkWriterRequest>* chunk_writer_requests) {
-            return !chunk_writer_requests->empty();
-          },
-          &chunk_writer_requests_));
-      ChunkWriterRequest& request = chunk_writer_requests_.front();
-      mutex_.unlock();
-      if (ABSL_PREDICT_FALSE(!std::visit(Visitor{this}, request))) return;
-      mutex_.lock();
-      chunk_writer_requests_.pop_front();
-      pos_before_chunks_ = chunk_writer_->pos();
-    }
-  });
   Initialize(pos_before_chunks_);
 }
 
-RecordWriterBase::ParallelWorker::~ParallelWorker() {
-  if (ABSL_PREDICT_FALSE(state_.is_open())) Done();
-}
+RecordWriterBase::ParallelWorker::~ParallelWorker() { Done(); }
 
 void RecordWriterBase::ParallelWorker::Done() {
   std::promise<void> done_promise;
-  std::future<void> done_future = done_promise.get_future();
+  std::future<void> done_future;
+  bool schedule_writer;
   {
     absl::MutexLock lock(mutex_);
+    if (!writer_running_ && chunk_writer_requests_.empty()) return;
+    done_future = done_promise.get_future();
     chunk_writer_requests_.emplace_back(DoneRequest{std::move(done_promise)});
+    schedule_writer = MaybeClaimWriter();
+  }
+  if (schedule_writer) {
+    parallelism_internal::Schedule([this] { DrainRequests(); });
   }
   done_future.get();
 }
@@ -675,33 +627,142 @@ absl::Status RecordWriterBase::ParallelWorker::AnnotateStatus(
     absl::Status status) {
   std::promise<absl::Status> done_promise;
   std::future<absl::Status> done_future = done_promise.get_future();
+  bool schedule_writer;
   {
     absl::MutexLock lock(
         mutex_, absl::Condition(this, &ParallelWorker::HasCapacityForRequest));
     chunk_writer_requests_.emplace_back(
         AnnotateStatusRequest{std::move(status), std::move(done_promise)});
+    schedule_writer = MaybeClaimWriter();
+  }
+  if (schedule_writer) {
+    parallelism_internal::Schedule([this] { DrainRequests(); });
   }
   return done_future.get();
 }
 
-bool RecordWriterBase::ParallelWorker::HasCapacityForRequest() const {
+inline bool RecordWriterBase::ParallelWorker::HasCapacityForRequest() const {
   return chunk_writer_requests_.size() <
          IntCast<size_t>(options_.parallelism());
+}
+
+inline bool RecordWriterBase::ParallelWorker::IsFrontRequestReady() const {
+  if (chunk_writer_requests_.empty()) return false;
+  if (const WriteChunkRequest* const request =
+          std::get_if<WriteChunkRequest>(&chunk_writer_requests_.front())) {
+    return request->encoded_chunk != std::nullopt;
+  }
+  return true;
+}
+
+inline bool RecordWriterBase::ParallelWorker::MaybeClaimWriter() {
+  if (writer_running_ || !IsFrontRequestReady()) return false;
+  writer_running_ = true;
+  return true;
+}
+
+inline void RecordWriterBase::ParallelWorker::FinishEncodingChunk(
+    WriteChunkRequest* request, absl::Status&& status, Chunk&& chunk) {
+  bool schedule_writer;
+  {
+    absl::MutexLock lock(mutex_);
+    request->encoded_chunk = EncodedChunk{std::move(status), std::move(chunk)};
+    schedule_writer = MaybeClaimWriter();
+  }
+  if (schedule_writer) {
+    parallelism_internal::Schedule([this] { DrainRequests(); });
+  }
+}
+
+inline void RecordWriterBase::ParallelWorker::DrainRequests() {
+  struct Visitor {
+    void operator()(DoneRequest&) const { ABSL_UNREACHABLE(); }
+
+    void operator()(AnnotateStatusRequest& request) const {
+      request.done.set_value(
+          self->chunk_writer_->AnnotateStatus(request.status));
+    }
+
+    void operator()(WriteChunkRequest& request) const {
+      ABSL_DCHECK(request.encoded_chunk != std::nullopt)
+          << "Failed invariant of RecordWriterBase::ParallelWorker: "
+             "WriteChunkRequest processed before encoding completed";
+      if (ABSL_PREDICT_FALSE(!self->ok())) return;
+      if (ABSL_PREDICT_FALSE(!request.encoded_chunk->status.ok())) {
+        self->FailWithoutAnnotation(self->chunk_writer_->AnnotateStatus(
+            std::move(request.encoded_chunk->status)));
+        return;
+      }
+      if (ABSL_PREDICT_FALSE(
+              !self->chunk_writer_->WriteChunk(request.encoded_chunk->chunk))) {
+        self->FailWithoutAnnotation(self->chunk_writer_->status());
+      }
+    }
+
+    void operator()(WritePaddingRequest& request) const {
+      if (ABSL_PREDICT_FALSE(!self->ok())) return;
+      if (ABSL_PREDICT_FALSE(
+              !self->chunk_writer_->WritePadding(request.padding))) {
+        self->FailWithoutAnnotation(self->chunk_writer_->status());
+      }
+    }
+
+    void operator()(FlushRequest& request) const {
+      if (ABSL_PREDICT_FALSE(!self->ok())) {
+        request.done.set_value(self->status());
+        return;
+      }
+      if (ABSL_PREDICT_FALSE(!self->chunk_writer_->Flush(request.flush_type))) {
+        self->FailWithoutAnnotation(self->chunk_writer_->status());
+        request.done.set_value(self->status());
+        return;
+      }
+      request.done.set_value(absl::OkStatus());
+    }
+
+    ParallelWorker* self;
+  };
+
+  absl::ReleasableMutexLock lock(mutex_);
+  while (IsFrontRequestReady()) {
+    ChunkWriterRequest& request = chunk_writer_requests_.front();
+    if (DoneRequest* const done_request = std::get_if<DoneRequest>(&request)) {
+      std::promise<void> done = std::move(done_request->done);
+      chunk_writer_requests_.pop_front();
+      ABSL_DCHECK(chunk_writer_requests_.empty())
+          << "Failed invariant of RecordWriterBase::ParallelWorker: "
+             "requests queued after DoneRequest";
+      writer_running_ = false;
+      lock.Release();
+      done.set_value();
+      return;
+    }
+    mutex_.unlock();
+    std::visit(Visitor{this}, request);
+    mutex_.lock();
+    chunk_writer_requests_.pop_front();
+    pos_before_chunks_ = chunk_writer_->pos();
+  }
+  writer_running_ = false;
 }
 
 bool RecordWriterBase::ParallelWorker::WriteSignature() {
   if (ABSL_PREDICT_FALSE(!ok())) return false;
   Chunk chunk;
   EncodeSignature(chunk);
-  ChunkPromises chunk_promises;
-  chunk_promises.chunk_header.set_value(chunk.header);
-  chunk_promises.chunk.set_value(std::move(chunk));
+  std::promise<ChunkHeader> chunk_header_promise;
+  chunk_header_promise.set_value(chunk.header);
+  bool schedule_writer;
   {
     absl::MutexLock lock(
         mutex_, absl::Condition(this, &ParallelWorker::HasCapacityForRequest));
     chunk_writer_requests_.emplace_back(
-        WriteChunkRequest{chunk_promises.chunk_header.get_future(),
-                          chunk_promises.chunk.get_future()});
+        WriteChunkRequest{chunk_header_promise.get_future(),
+                          EncodedChunk{absl::OkStatus(), std::move(chunk)}});
+    schedule_writer = MaybeClaimWriter();
+  }
+  if (schedule_writer) {
+    parallelism_internal::Schedule([this] { DrainRequests(); });
   }
   return true;
 }
@@ -712,53 +773,78 @@ bool RecordWriterBase::ParallelWorker::WriteMetadata() {
       options_.serialized_metadata() == std::nullopt) {
     return true;
   }
-  ChunkPromises* const chunk_promises = new ChunkPromises();
+  std::promise<ChunkHeader> chunk_header_promise;
+  WriteChunkRequest* request;
   {
     absl::MutexLock lock(
         mutex_, absl::Condition(this, &ParallelWorker::HasCapacityForRequest));
-    chunk_writer_requests_.emplace_back(
-        WriteChunkRequest{chunk_promises->chunk_header.get_future(),
-                          chunk_promises->chunk.get_future()});
+    request = &std::get<WriteChunkRequest>(chunk_writer_requests_.emplace_back(
+        WriteChunkRequest{chunk_header_promise.get_future(), std::nullopt}));
   }
-  internal::ThreadPool::global().Schedule([this, chunk_promises] {
-    Chunk chunk;
-    EncodeMetadata(chunk);
-    chunk_promises->chunk_header.set_value(chunk.header);
-    chunk_promises->chunk.set_value(std::move(chunk));
-    delete chunk_promises;
-  });
+  parallelism_internal::Schedule(
+      [this, chunk_header_promise = std::move(chunk_header_promise),
+       request]() mutable {
+        Chunk chunk;
+        absl::Status status;
+        if (ABSL_PREDICT_TRUE(ok())) {
+          status = EncodeMetadata(chunk);
+          if (ABSL_PREDICT_FALSE(!status.ok())) {
+            chunk.Clear();
+            chunk.header = ChunkHeader(chunk.data, ChunkType::kPadding, 0, 0);
+          }
+        } else {
+          chunk.header = ChunkHeader(chunk.data, ChunkType::kPadding, 0, 0);
+        }
+        chunk_header_promise.set_value(chunk.header);
+        FinishEncodingChunk(request, std::move(status), std::move(chunk));
+      });
   return true;
 }
 
 bool RecordWriterBase::ParallelWorker::CloseChunk() {
   if (ABSL_PREDICT_FALSE(!ok())) return false;
-  ChunkEncoder* const chunk_encoder = chunk_encoder_.release();
-  ChunkPromises* const chunk_promises = new ChunkPromises();
+  std::unique_ptr<ChunkEncoder> chunk_encoder = std::move(chunk_encoder_);
+  std::promise<ChunkHeader> chunk_header_promise;
+  WriteChunkRequest* request;
   {
     absl::MutexLock lock(
         mutex_, absl::Condition(this, &ParallelWorker::HasCapacityForRequest));
-    chunk_writer_requests_.emplace_back(
-        WriteChunkRequest{chunk_promises->chunk_header.get_future(),
-                          chunk_promises->chunk.get_future()});
+    request = &std::get<WriteChunkRequest>(chunk_writer_requests_.emplace_back(
+        WriteChunkRequest{chunk_header_promise.get_future(), std::nullopt}));
   }
-  internal::ThreadPool::global().Schedule(
-      [this, chunk_encoder, chunk_promises] {
+  parallelism_internal::Schedule(
+      [this, chunk_encoder = std::move(chunk_encoder),
+       chunk_header_promise = std::move(chunk_header_promise),
+       request]() mutable {
         Chunk chunk;
-        EncodeChunk(*chunk_encoder, chunk);
-        delete chunk_encoder;
-        chunk_promises->chunk_header.set_value(chunk.header);
-        chunk_promises->chunk.set_value(std::move(chunk));
-        delete chunk_promises;
+        absl::Status status;
+        if (ABSL_PREDICT_TRUE(ok())) {
+          status = EncodeChunk(*chunk_encoder, chunk);
+          if (ABSL_PREDICT_FALSE(!status.ok())) {
+            chunk.Clear();
+            chunk.header = ChunkHeader(chunk.data, ChunkType::kPadding, 0, 0);
+          }
+        } else {
+          chunk.header = ChunkHeader(chunk.data, ChunkType::kPadding, 0, 0);
+        }
+        chunk_encoder.reset();
+        chunk_header_promise.set_value(chunk.header);
+        FinishEncodingChunk(request, std::move(status), std::move(chunk));
       });
   return true;
 }
 
 bool RecordWriterBase::ParallelWorker::WritePadding(Position padding) {
   if (ABSL_PREDICT_FALSE(!ok())) return false;
+  bool schedule_writer;
   {
     absl::MutexLock lock(
         mutex_, absl::Condition(this, &ParallelWorker::HasCapacityForRequest));
     chunk_writer_requests_.emplace_back(WritePaddingRequest{padding});
+    schedule_writer = MaybeClaimWriter();
+  }
+  if (schedule_writer) {
+    parallelism_internal::Schedule([this] { DrainRequests(); });
   }
   return true;
 }
@@ -770,17 +856,22 @@ bool RecordWriterBase::ParallelWorker::Flush(FlushType flush_type) {
 RecordWriterBase::FutureStatus RecordWriterBase::ParallelWorker::FutureFlush(
     FlushType flush_type) {
   std::promise<absl::Status> done_promise;
-  FutureStatus done_future = done_promise.get_future();
+  FutureStatus done_future(done_promise.get_future());
+  bool schedule_writer;
   {
     absl::MutexLock lock(
         mutex_, absl::Condition(this, &ParallelWorker::HasCapacityForRequest));
     chunk_writer_requests_.emplace_back(
         FlushRequest{flush_type, std::move(done_promise)});
+    schedule_writer = MaybeClaimWriter();
+  }
+  if (schedule_writer) {
+    parallelism_internal::Schedule([this] { DrainRequests(); });
   }
   return done_future;
 }
 
-records_internal::FutureChunkBegin
+inline records_internal::FutureChunkBegin
 RecordWriterBase::ParallelWorker::ChunkBegin() const {
   struct Visitor {
     void operator()(const DoneRequest&) {}
@@ -798,6 +889,9 @@ RecordWriterBase::ParallelWorker::ChunkBegin() const {
   };
   Visitor visitor;
   absl::MutexLock lock(mutex_);
+  if (ABSL_PREDICT_FALSE(!state_.ok())) {
+    return records_internal::FutureChunkBegin(pos_before_chunks_);
+  }
   visitor.actions.reserve(chunk_writer_requests_.size());
   for (const ChunkWriterRequest& request : chunk_writer_requests_) {
     std::visit(visitor, request);
@@ -1033,34 +1127,22 @@ bool RecordWriterBase::Flush(FlushType flush_type) {
 
 RecordWriterBase::FutureStatus RecordWriterBase::FutureFlush(
     FlushType flush_type) {
-  if (ABSL_PREDICT_FALSE(!ok())) {
-    std::promise<absl::Status> promise;
-    promise.set_value(status());
-    return promise.get_future();
-  }
+  if (ABSL_PREDICT_FALSE(!ok())) return FutureStatus(status());
   if (chunk_size_so_far_ > 0) {
     if (std::holds_alternative<LastRecordIsValid>(last_record_)) {
       last_record_ = LastRecordIsValidAt{worker_->LastPos()};
     }
     if (ABSL_PREDICT_FALSE(!worker_->CloseChunk())) {
       FailWithoutAnnotation(worker_->status());
-      std::promise<absl::Status> promise;
-      promise.set_value(status());
-      return promise.get_future();
+      return FutureStatus(status());
     }
   }
   if (ABSL_PREDICT_FALSE(!worker_->MaybePadToFinalBoundary())) {
     FailWithoutAnnotation(worker_->status());
-    std::promise<absl::Status> promise;
-    promise.set_value(status());
-    return promise.get_future();
+    return FutureStatus(status());
   }
   FutureStatus result;
-  if (flush_type == FlushType::kFromObject && !IsOwning()) {
-    std::promise<absl::Status> promise;
-    promise.set_value(absl::OkStatus());
-    result = promise.get_future();
-  } else {
+  if (flush_type != FlushType::kFromObject || IsOwning()) {
     result = worker_->FutureFlush(flush_type);
   }
   if (chunk_size_so_far_ > 0) {

@@ -31,7 +31,23 @@ class BackgroundCleanee {
   virtual ~BackgroundCleanee();
 
  protected:
-  friend class BackgroundCleaner;  // For `Clean()`.
+  friend class BackgroundCleaner;  // For `TryCleanFast()` and `Clean()`.
+
+  // Optional fast path called when a scheduled cleaning time arrived, from a
+  // lightweight timer context that must not block, run arbitrary destructors,
+  // or use much stack space.
+  //
+  // `now` is the current time, passed as a parameter so that there is no need
+  // to call `BackgroundCleaner::TimeNow()` again if that time is needed to
+  // decide what to clean.
+  //
+  // If cleaning can finish quickly (for example when nothing expired and only
+  // the next cleaning needs to be scheduled), finishes it and returns `true`.
+  // Otherwise returns `false` without completing the cleaning, so
+  // `BackgroundCleaner` will call `Clean()` on a worker thread.
+  //
+  // Default implementation returns `false`.
+  virtual bool TryCleanFast(absl::Time now);
 
   // Called from a background thread when a scheduled cleaning time arrived.
   //
@@ -149,7 +165,8 @@ class BackgroundCleaner {
   // thread started waiting for it. This wakes up the thread and lets it recheck
   // the next deadline.
   //
-  // This is also used to request the thread to exit when `next_ == next_end()`.
+  // This is also used to request the thread to exit when
+  // `next_ == entries_.end()`.
   bool deadline_reduced_ ABSL_GUARDED_BY(mutex_) = false;
   // If `false`, the background thread is active. This is negated for easier
   // `absl::Condition()`.

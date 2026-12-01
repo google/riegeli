@@ -26,6 +26,8 @@ namespace riegeli {
 
 BackgroundCleanee::~BackgroundCleanee() = default;  // Key method.
 
+bool BackgroundCleanee::TryCleanFast(absl::Time /*now*/) { return false; }
+
 BackgroundCleaner::Token BackgroundCleaner::Register(
     BackgroundCleanee* cleanee) {
   absl::MutexLock lock(mutex_);
@@ -68,7 +70,7 @@ inline void BackgroundCleaner::CancelCleaningInternal(Token token) {
 }
 
 void BackgroundCleaner::ScheduleCleaningSlow(Token token, absl::Time deadline) {
-  absl::MutexLock lock(mutex_);
+  absl::ReleasableMutexLock lock(mutex_);
   if (token.iter()->deadline <= deadline) {
     // Cleaning is already scheduled with the same or earlier deadline.
     return;
@@ -103,11 +105,13 @@ void BackgroundCleaner::ScheduleCleaningSlow(Token token, absl::Time deadline) {
   // Start a background thread if needed.
   if (!no_background_thread_) return;
   no_background_thread_ = false;
-  internal::ThreadPool::global().Schedule([this] {
+  lock.Release();
+  auto background_thread = [this] {
     absl::MutexLock lock(mutex_);
     BackgroundThread();
     no_background_thread_ = true;
-  });
+  };
+  parallelism_internal::Schedule(std::move(background_thread));
 }
 
 inline void BackgroundCleaner::BackgroundThread()
