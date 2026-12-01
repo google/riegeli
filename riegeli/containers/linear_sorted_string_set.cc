@@ -83,6 +83,47 @@ inline size_t CommonPrefix(absl::string_view a, absl::string_view b) {
   return limit + sizeof(uint64_t);
 }
 
+struct DecodedElement {
+  size_t shared_length;
+  absl::string_view unshared;
+};
+
+// Decodes the next element from `[ptr, limit)` and advances `ptr` past it.
+//
+// Precondition: `ptr < limit`.
+//
+// `current_length` must hold the previous element's total length (`0` before
+// the first element) for debug validation, and is updated to the decoded
+// element's total length.
+inline DecodedElement ReadNextElement(const char*& ptr, const char* limit,
+                                      size_t& current_length) {
+  uint64_t tagged_length;
+  const size_t tagged_length_length =
+      ReadVarint64(ptr, PtrDistance(ptr, limit), tagged_length);
+  ABSL_ASSUME(tagged_length_length > 0);
+  ptr += tagged_length_length;
+  const uint64_t unshared_length = tagged_length >> 1;
+  uint64_t shared_length = 0;
+  if ((tagged_length & 1) != 0) {
+    // `shared_length > 0` and is stored.
+    const size_t shared_length_length =
+        ReadVarint64(ptr, PtrDistance(ptr, limit), shared_length);
+    ABSL_ASSUME(shared_length_length > 0);
+    ptr += shared_length_length;
+    // Compare `<` instead of `<=`, before `++shared_length`.
+    ABSL_DCHECK_LT(shared_length, current_length)
+        << "Malformed LinearSortedStringSet encoding "
+           "(shared_length larger than previous element)";
+    ++shared_length;
+  }
+  ABSL_DCHECK_LE(unshared_length, PtrDistance(ptr, limit))
+      << "Malformed LinearSortedStringSet encoding (unshared)";
+  current_length = IntCast<size_t>(shared_length + unshared_length);
+  const absl::string_view unshared(ptr, IntCast<size_t>(unshared_length));
+  ptr += unshared.size();
+  return DecodedElement{IntCast<size_t>(shared_length), unshared};
+}
+
 }  // namespace
 
 LinearSortedStringSet LinearSortedStringSet::FromSorted(
@@ -105,32 +146,7 @@ size_t LinearSortedStringSet::size() const {
   const char* ptr = encoded_view.data();
   const char* const limit = ptr + encoded_view.size();
   while (ptr != limit) {
-    uint64_t tagged_length;
-    const size_t tagged_length_length =
-        ReadVarint64(ptr, PtrDistance(ptr, limit), tagged_length);
-    ABSL_ASSUME(tagged_length_length > 0);
-    ptr += tagged_length_length;
-    const uint64_t unshared_length = tagged_length >> 1;
-    uint64_t shared_length;
-    if ((tagged_length & 1) == 0) {
-      // `shared_length == 0` and is not stored.
-      shared_length = 0;
-    } else {
-      // `shared_length > 0` and is stored.
-      const size_t shared_length_length =
-          ReadVarint64(ptr, PtrDistance(ptr, limit), shared_length);
-      ABSL_ASSUME(shared_length_length > 0);
-      ptr += shared_length_length;
-      // Compare `<` instead of `<=`, before `++shared_length`.
-      ABSL_DCHECK_LT(shared_length, current_length)
-          << "Malformed LinearSortedStringSet encoding "
-             "(shared_length larger than previous element)";
-      ++shared_length;
-    }
-    ABSL_DCHECK_LE(unshared_length, PtrDistance(ptr, limit))
-        << "Malformed LinearSortedStringSet encoding (unshared)";
-    current_length = IntCast<size_t>(shared_length + unshared_length);
-    ptr += IntCast<size_t>(unshared_length);
+    ReadNextElement(ptr, limit, current_length);
     ++size;
   }
   return size;
@@ -168,80 +184,115 @@ std::string LinearSortedStringSet::last() const {
 }
 
 bool LinearSortedStringSet::ContainsImpl(absl::string_view element,
-                                         SplitElementIterator iterator,
-                                         size_t& cumulative_index) {
-  // Length of the prefix shared between `element` and `*iterator`.
+                                         bool skip_first, size_t* index) const {
+  const absl::string_view encoded_view = encoded_;
+  const char* ptr = encoded_view.data();
+  const char* const limit = ptr + encoded_view.size();
+  if (ptr == limit) {
+    if (index != nullptr) *index = 0;
+    return false;
+  }
+  size_t current_index = 0;
+  // Length of the most recently decoded element, used only for assertions in
+  // `ReadNextElement()`.
+  size_t current_length = 0;
+  DecodedElement current = ReadNextElement(ptr, limit, current_length);
+  ABSL_DCHECK_EQ(current.shared_length, 0u)
+      << "Malformed LinearSortedStringSet encoding "
+         "(first element has shared_length > 0)";
+  // Length of the longest common prefix of `element` and the previous element
+  // (or of `element` and the current element's shared prefix on the first
+  // iteration when `skip_first` is `true`, or 0 before any comparison).
   size_t common_length = 0;
   const size_t element_size = element.size();
-  for (; iterator != SplitElementIterator(); ++iterator, ++cumulative_index) {
-    // It would be incorrect to assume that if
-    // `found.prefix().size() < common_length` then `*iterator > element`
-    // because `found.prefix().size()` is not guaranteed to be maximal.
-    const SplitElement found = *iterator;
-    common_length = UnsignedMin(common_length, found.prefix().size());
-    ABSL_ASSUME(common_length <= element_size);
-    if (common_length < found.prefix().size()) {
-      common_length += CommonPrefix(found.prefix().substr(common_length),
-                                    element.substr(common_length));
-      if (common_length < found.prefix().size()) {
-        ABSL_ASSUME(common_length <= element_size);
-        // The first difference, if any, is at
-        // `found.prefix().data() + common_length`.
-        ABSL_DCHECK_EQ(found.prefix().substr(0, common_length),
-                       element.substr(0, common_length))
-            << "common_length should cover an equal prefix";
-        const absl::string_view found_middle =
-            found.prefix().substr(common_length);
-        const absl::string_view element_suffix = element.substr(common_length);
-        ABSL_DCHECK(!found_middle.empty())
-            << "Implied by common_length < found_prefix().size()";
-        ABSL_DCHECK(element_suffix.empty() ||
-                    found_middle.front() != element_suffix.front())
-            << "common_length should cover the maximal common prefix";
-        if (element_suffix.empty() ||
-            static_cast<unsigned char>(found_middle.front()) >
-                static_cast<unsigned char>(element_suffix.front())) {
-          return false;
-        }
-        continue;
-      }
-    }
 
-    ABSL_DCHECK_GE(common_length, found.prefix().size())
-        << "common_length < found.prefix().size() was handled above";
-    size_t common_length_in_suffix = common_length - found.prefix().size();
-    const size_t found_suffix_size = found.suffix().size();
-    ABSL_ASSUME(common_length_in_suffix <= found_suffix_size);
-    ABSL_ASSUME(common_length <= element_size);
-    common_length +=
-        CommonPrefix(found.suffix().substr(common_length_in_suffix),
-                     element.substr(common_length));
-    common_length_in_suffix = common_length - found.prefix().size();
-    ABSL_ASSUME(common_length_in_suffix <= found_suffix_size);
-    ABSL_ASSUME(common_length <= element_size);
-    // The first difference, if any, is at
-    // `found.suffix().data() + (common_length - found_prefix().size())`.
-    ABSL_DCHECK_EQ(
-        SplitElement(found.prefix(),
-                     found.suffix().substr(0, common_length_in_suffix)),
-        element.substr(0, common_length))
-        << "common_length should cover an equal prefix";
-    const absl::string_view found_suffix =
-        found.suffix().substr(common_length_in_suffix);
-    const absl::string_view element_suffix = element.substr(common_length);
-    ABSL_DCHECK(found_suffix.empty() || element_suffix.empty() ||
-                found_suffix.front() != element_suffix.front())
-        << "common_length should cover the maximal common prefix";
-    if (found_suffix.empty()) {
-      if (element_suffix.empty()) return true;
-    } else {
-      if (element_suffix.empty() ||
-          static_cast<unsigned char>(found_suffix.front()) >
-              static_cast<unsigned char>(element_suffix.front())) {
-        return false;
-      }
+  if (skip_first) {
+    // Skip comparing `element` against the first element (intended when
+    // `element > first()`). If the second element shares a prefix with the
+    // first, compute `common_length` against that prefix to establish the loop
+    // invariants: if `current.shared_length > common_length`, then because
+    // `element > first()`, the byte at `common_length` is less than
+    // `element[common_length]`, so the loop below skips the second element.
+    const absl::string_view first_element = current.unshared;
+    current_index = 1;
+    if (ptr == limit) {
+      if (index != nullptr) *index = 1;
+      return false;
+    }
+    current = ReadNextElement(ptr, limit, current_length);
+    if (current.shared_length > 0) {
+      ABSL_DCHECK_LE(current.shared_length, first_element.size())
+          << "shared_length should not exceed first element size";
+      common_length =
+          CommonPrefix(first_element.substr(0, current.shared_length), element);
     }
   }
+
+  // Loop invariants:
+  //  * `current` is the decoded element at `current_index`, and
+  //    `current_length` is its total length.
+  //  * Every earlier element is less than `element`.
+  //  * `common_length <= element.size()`, and `common_length` holds the longest
+  //    common prefix length described at its declaration.
+  //  * If `current.shared_length <= common_length`, the current element's
+  //    shared prefix equals `element.substr(0, current.shared_length)`.
+  //  * If `current.shared_length > common_length`, the current element's shared
+  //    prefix matches `element` on `[0, common_length)` and its byte at
+  //    `common_length` is less than `element[common_length]` (so the current
+  //    element is less than `element` and `common_length` is their longest
+  //    common prefix).
+  for (;;) {
+    if (current.shared_length > common_length) {
+      // Skip the current element without reading its bytes (by the invariant
+      // above, it is less than `element` and `common_length` remains their
+      // longest common prefix).
+    } else {
+      // Compare only `current.unshared` against
+      // `element.substr(current.shared_length)`. It would be incorrect to
+      // assume that if `current.shared_length < common_length` then the current
+      // element is greater than `element`, because `shared_length` is not
+      // guaranteed to be maximal.
+      ABSL_ASSUME(common_length <= element_size);
+      const size_t common_in_unshared =
+          CommonPrefix(current.unshared, element.substr(current.shared_length));
+      common_length = current.shared_length + common_in_unshared;
+      const size_t unshared_size = current.unshared.size();
+      ABSL_ASSUME(common_in_unshared <= unshared_size);
+      ABSL_ASSUME(common_length <= element_size);
+      if (common_length == element_size) {
+        // `element` is a prefix of the current element: found when the current
+        // element ends here, otherwise it is greater than `element`.
+        if (index != nullptr) *index = current_index;
+        return common_in_unshared == unshared_size;
+      }
+      if (common_in_unshared < unshared_size &&
+          (static_cast<unsigned char>(current.unshared[common_in_unshared]) >
+           static_cast<unsigned char>(element[common_length]))) {
+        // The current element and `element` first differ at `common_length`,
+        // with the current element greater than `element`.
+        if (index != nullptr) *index = current_index;
+        return false;
+      }
+      // Otherwise the current element is less than `element`, and
+      // `common_length` is their longest common prefix (either it is a strict
+      // prefix of `element`, or its byte at `common_length` is less than
+      // `element[common_length]`).
+    }
+    ++current_index;
+    if (ptr == limit) break;
+    // Before decoding the next element, the current element is less than
+    // `element` and `common_length` is their longest common prefix. For the
+    // next element:
+    //  * If `shared_length <= common_length`, its shared prefix is a prefix of
+    //    `element.substr(0, common_length)`.
+    //  * If `shared_length > common_length`, the current element had at least
+    //    `common_length + 1` bytes (not a strict prefix of `element`), so its
+    //    byte at `common_length` was less than `element[common_length]`, and
+    //    the next element inherits that mismatching byte.
+    current = ReadNextElement(ptr, limit, current_length);
+  }
+
+  if (index != nullptr) *index = current_index;
   return false;  // Not found.
 }
 

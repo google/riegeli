@@ -221,6 +221,7 @@ class LinearSortedStringSet : public WithCompare<LinearSortedStringSet> {
   bool contains(absl::string_view element, size_t* index = nullptr) const;
 
   // Like `contains()`, but skips comparing `element` against `first()`.
+  // Intended when `element > first()`.
   bool contains_skip_first(absl::string_view element,
                            size_t* index = nullptr) const;
 
@@ -267,10 +268,13 @@ class LinearSortedStringSet : public WithCompare<LinearSortedStringSet> {
  private:
   explicit LinearSortedStringSet(CompactString&& encoded);
 
-  // Increments `cumulative_index` by the number of elements skipped.
-  static bool ContainsImpl(absl::string_view element,
-                           SplitElementIterator iterator,
-                           size_t& cumulative_index);
+  // If `skip_first` is `true`, skips comparing `element` against `first()`.
+  // Intended when `element > first()`.
+  //
+  // If `index != nullptr`, sets `*index` to the index of `element` in the set,
+  // or to the index where it would be inserted.
+  bool ContainsImpl(absl::string_view element, bool skip_first,
+                    size_t* index) const;
   static bool Equal(const LinearSortedStringSet& a,
                     const LinearSortedStringSet& b);
   static StrongOrdering Compare(const LinearSortedStringSet& a,
@@ -813,27 +817,12 @@ inline LinearSortedStringSet::Iterator LinearSortedStringSet::cend() const
 
 inline bool LinearSortedStringSet::contains(absl::string_view element,
                                             size_t* index) const {
-  if (index == nullptr) {
-    size_t counter = 0;
-    return ContainsImpl(element, split_elements().cbegin(), counter);
-  } else {
-    *index = 0;
-    return ContainsImpl(element, split_elements().cbegin(), *index);
-  }
+  return ContainsImpl(element, /*skip_first=*/false, index);
 }
 
 inline bool LinearSortedStringSet::contains_skip_first(
     absl::string_view element, size_t* index) const {
-  SplitElementIterator iterator = split_elements().cbegin();
-  if (iterator == SplitElementIterator()) return false;
-  ++iterator;
-  if (index == nullptr) {
-    size_t counter = 1;
-    return ContainsImpl(element, std::move(iterator), counter);
-  } else {
-    *index = 1;
-    return ContainsImpl(element, std::move(iterator), *index);
-  }
+  return ContainsImpl(element, /*skip_first=*/true, index);
 }
 
 inline LinearSortedStringSet::SplitElements
