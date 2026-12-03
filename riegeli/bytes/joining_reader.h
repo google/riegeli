@@ -39,7 +39,7 @@ class Writer;
 // Template parameter independent part of `JoiningReader`.
 class JoiningReaderBase : public PullableReader {
  public:
-  bool ToleratesReadingAhead() override { return read_all_hint_; }
+  bool ToleratesReadingAhead() override { return hinted_read_all_; }
 
  protected:
   using PullableReader::PullableReader;
@@ -51,7 +51,7 @@ class JoiningReaderBase : public PullableReader {
   void Reset();
 
   void Done() override;
-  void SetReadAllHintImpl(bool read_all_hint) override;
+  void HintReadAllImpl() override;
 
   // Returns the shard `Reader`.
   virtual Reader* ShardReader() ABSL_ATTRIBUTE_LIFETIME_BOUND = 0;
@@ -159,7 +159,7 @@ class JoiningReaderBase : public PullableReader {
   template <typename Dest>
   bool ReadInternal(size_t length, Dest& dest);
 
-  bool read_all_hint_ = false;
+  bool hinted_read_all_ = false;
 
   // Invariants if `ok()` and scratch is not used:
   //   `start() == (shard_is_open() ? ShardReader()->cursor() : nullptr)`
@@ -213,23 +213,23 @@ class JoiningReader : public JoiningReaderBase {
 
 inline JoiningReaderBase::JoiningReaderBase(JoiningReaderBase&& that) noexcept
     : PullableReader(static_cast<PullableReader&&>(that)),
-      read_all_hint_(that.read_all_hint_) {}
+      hinted_read_all_(that.hinted_read_all_) {}
 
 inline JoiningReaderBase& JoiningReaderBase::operator=(
     JoiningReaderBase&& that) noexcept {
   PullableReader::operator=(static_cast<PullableReader&&>(that));
-  read_all_hint_ = that.read_all_hint_;
+  hinted_read_all_ = that.hinted_read_all_;
   return *this;
 }
 
 inline void JoiningReaderBase::Reset(Closed) {
   PullableReader::Reset(kClosed);
-  read_all_hint_ = false;
+  hinted_read_all_ = false;
 }
 
 inline void JoiningReaderBase::Reset() {
   PullableReader::Reset();
-  read_all_hint_ = false;
+  hinted_read_all_ = false;
 }
 
 inline bool JoiningReaderBase::shard_is_open() const {

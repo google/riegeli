@@ -18,7 +18,6 @@
 #include <stddef.h>
 
 #include <cstddef>
-#include <optional>
 #include <type_traits>
 #include <utility>
 
@@ -65,15 +64,14 @@ struct SupportsDigesterBaseHandle<
 //   // All of the following methods returning `bool` return `true` on success.
 //   // They may also return `void` which is treated as `true`.
 //
-//   // If `write_size_hint` is not `std::nullopt`, hints that this amount of
-//   // data will be written from the current position. This may improve
-//   // performance and memory usage.
+//   // Hints that `hinted_length` bytes will be written from the current
+//   // position. This may improve performance and memory usage.
 //   //
 //   // If the hint turns out to not match reality, nothing breaks. It is better
-//   // if `write_size_hint` is slightly too large than slightly too small.
+//   // if `hinted_length` is slightly too large than slightly too small.
 //   //
 //   // Optional. If absent, does nothing.
-//   void SetWriteSizeHint(std::optional<Position> write_size_hint);
+//   void HintWriteLength(Position hinted_length);
 //
 //   // Called with consecutive fragments of data.
 //   //
@@ -147,14 +145,13 @@ class DigesterBaseHandle
     return a.target().empty();
   }
 
-  // If `write_size_hint` is not `std::nullopt`, hints that this amount of data
-  // will be written from the current position. This may improve performance and
-  // memory usage.
+  // Hints that `hinted_length` bytes will be written from the current
+  // position. This may improve performance and memory usage.
   //
   // If the hint turns out to not match reality, nothing breaks. It is better if
-  // `write_size_hint` is slightly too large than slightly too small.
-  void SetWriteSizeHint(std::optional<Position> write_size_hint) {
-    methods_->set_write_size_hint(target_, write_size_hint);
+  // `hinted_length` is slightly too large than slightly too small.
+  void HintWriteLength(Position hinted_length) {
+    methods_->hint_write_length(target_, hinted_length);
   }
 
   // Called with consecutive fragments of data.
@@ -242,11 +239,11 @@ class DigesterBaseHandle
   }
 
   template <typename T, typename Enable = void>
-  struct DigesterTargetHasSetWriteSizeHint : std::false_type {};
+  struct DigesterTargetHasHintWriteLength : std::false_type {};
   template <typename T>
-  struct DigesterTargetHasSetWriteSizeHint<
-      T, std::void_t<decltype(std::declval<T&>().SetWriteSizeHint(
-             std::declval<std::optional<Position>>()))>> : std::true_type {};
+  struct DigesterTargetHasHintWriteLength<
+      T, std::void_t<decltype(std::declval<T&>().HintWriteLength(
+             std::declval<Position>()))>> : std::true_type {};
 
   template <typename T, typename Enable = void>
   struct DigesterTargetHasWriteChain : std::false_type {};
@@ -284,8 +281,8 @@ class DigesterBaseHandle
              decltype(std::declval<const T&>().status()), absl::Status>>>
       : std::true_type {};
 
-  static void SetWriteSizeHintMethodDefault(
-      TypeErasedRef target, std::optional<Position> write_size_hint);
+  static void HintWriteLengthMethodDefault(TypeErasedRef target,
+                                           Position hinted_length);
   static bool WriteMethodDefault(TypeErasedRef target, absl::string_view src);
   static bool WriteChainMethodDefault(TypeErasedRef target, const Chain& src);
   static bool WriteCordMethodDefault(TypeErasedRef target,
@@ -295,10 +292,10 @@ class DigesterBaseHandle
   static absl::Status StatusMethodDefault(TypeErasedRef target);
 
   template <typename T>
-  static void SetWriteSizeHintMethod(TypeErasedRef target,
-                                     std::optional<Position> write_size_hint) {
-    if constexpr (DigesterTargetHasSetWriteSizeHint<T>::value) {
-      target.Cast<T&>().SetWriteSizeHint(write_size_hint);
+  static void HintWriteLengthMethod(TypeErasedRef target,
+                                    Position hinted_length) {
+    if constexpr (DigesterTargetHasHintWriteLength<T>::value) {
+      target.Cast<T&>().HintWriteLength(hinted_length);
     }
   }
 
@@ -386,8 +383,7 @@ class DigesterBaseHandle
 
  protected:
   struct Methods {
-    void (*set_write_size_hint)(TypeErasedRef target,
-                                std::optional<Position> write_size_hint);
+    void (*hint_write_length)(TypeErasedRef target, Position hinted_length);
     bool (*write)(TypeErasedRef target, absl::string_view src);
     bool (*write_chain)(TypeErasedRef target, const Chain& src);
     bool (*write_cord)(TypeErasedRef target, const absl::Cord& src);
@@ -396,22 +392,17 @@ class DigesterBaseHandle
     absl::Status (*status)(TypeErasedRef target);
   };
 
-  static constexpr Methods kMethodsDefault = {SetWriteSizeHintMethodDefault,
-                                              WriteMethodDefault,
-                                              WriteChainMethodDefault,
-                                              WriteCordMethodDefault,
-                                              WriteByteFillMethodDefault,
-                                              CloseMethodDefault,
-                                              StatusMethodDefault};
+  static constexpr Methods kMethodsDefault = {
+      HintWriteLengthMethodDefault, WriteMethodDefault,
+      WriteChainMethodDefault,      WriteCordMethodDefault,
+      WriteByteFillMethodDefault,   CloseMethodDefault,
+      StatusMethodDefault};
 
   template <typename T>
-  static constexpr Methods kMethods = {SetWriteSizeHintMethod<T>,
-                                       WriteMethod<T>,
-                                       WriteChainMethod<T>,
-                                       WriteCordMethod<T>,
-                                       WriteByteFillMethod<T>,
-                                       CloseMethod<T>,
-                                       StatusMethod<T>};
+  static constexpr Methods kMethods = {
+      HintWriteLengthMethod<T>, WriteMethod<T>,         WriteChainMethod<T>,
+      WriteCordMethod<T>,       WriteByteFillMethod<T>, CloseMethod<T>,
+      StatusMethod<T>};
 
   explicit DigesterBaseHandle(const Methods* methods, TypeErasedRef target)
       : methods_(methods), target_(target) {}

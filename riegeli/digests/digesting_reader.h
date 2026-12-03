@@ -194,7 +194,7 @@ class DigestingReader : public DigestingReaderBase {
   bool WriteToDigester(absl::string_view src) override {
     return digester_.get().Write(src);
   }
-  void SetReadAllHintImpl(bool read_all_hint) override;
+  void HintReadAllImpl() override;
   void VerifyEndImpl() override;
   bool SyncImpl(SyncType sync_type) override;
 
@@ -350,10 +350,11 @@ void DigestingReader<Digester, Src>::Done() {
 }
 
 template <typename Digester, typename Src>
-void DigestingReader<Digester, Src>::SetReadAllHintImpl(bool read_all_hint) {
+void DigestingReader<Digester, Src>::HintReadAllImpl() {
   if (src_.IsOwning()) {
+    if (ABSL_PREDICT_FALSE(!ok())) return;
     if (ABSL_PREDICT_FALSE(!SyncBuffer(*src_))) return;
-    src_->SetReadAllHint(read_all_hint);
+    src_->HintReadAll();
     MakeBuffer(*src_);
   }
 }
@@ -396,7 +397,7 @@ DigestFromReader(Src&& src, Digester&& digester, Position* length_read) {
       DigestOf<TargetRefT<Digester>>, DesiredDigestType>;
   DigestingReader<TargetRefT<Digester>, TargetRefT<Src>> reader(
       std::forward<Src>(src), std::forward<Digester>(digester));
-  reader.SetReadAllHint(true);
+  reader.HintReadAll();
   const Position pos_before = reader.pos();
   do {
     reader.move_cursor(reader.available());
