@@ -238,12 +238,12 @@ namespace serialize_message_internal {
 
 absl::Status SerializeMessageImpl(const google::protobuf::MessageLite& src,
                                   Writer& dest, SerializeMessageOptions options,
-                                  bool set_write_hint);
+                                  bool hint_write_length);
 
 absl::Status SerializeMessageImpl(const google::protobuf::MessageLite& src,
                                   BackwardWriter& dest,
                                   SerializeMessageOptions options,
-                                  bool set_write_hint);
+                                  bool hint_write_length);
 
 }  // namespace serialize_message_internal
 
