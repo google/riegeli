@@ -86,6 +86,36 @@ class ZstdReaderBase : public BufferedReader {
     }
     bool concatenate() const { return concatenate_; }
 
+    // Maximum acceptable logarithm of the LZ77 sliding window size.
+    //
+    // Bounds memory usage of streaming decompression. Single-pass decompression
+    // does not allocate a separate window buffer and might not reject frames
+    // exceeding this limit.
+    //
+    // `max_window_log` must be between `kMinWindowLog` (10) and `kMaxWindowLog`
+    // (30 in 32-bit build, 31 in 64-bit build). Default: `kMaxWindowLog`.
+    static constexpr int kMinWindowLog = 10;  // `ZSTD_WINDOWLOG_MIN`
+    static constexpr int kMaxWindowLog =
+        sizeof(size_t) == 4 ? 30 : 31;  // `ZSTD_WINDOWLOG_MAX`
+    Options& set_max_window_log(int max_window_log) &
+        ABSL_ATTRIBUTE_LIFETIME_BOUND {
+      ABSL_DCHECK_GE(max_window_log, kMinWindowLog)
+          << "Failed precondition of "
+             "ZstdReaderBase::Options::set_max_window_log(): "
+             "max window log out of range";
+      ABSL_DCHECK_LE(max_window_log, kMaxWindowLog)
+          << "Failed precondition of "
+             "ZstdReaderBase::Options::set_max_window_log(): "
+             "max window log out of range";
+      max_window_log_ = max_window_log;
+      return *this;
+    }
+    Options&& set_max_window_log(int max_window_log) &&
+        ABSL_ATTRIBUTE_LIFETIME_BOUND {
+      return std::move(set_max_window_log(max_window_log));
+    }
+    int max_window_log() const { return max_window_log_; }
+
     // Zstd dictionary. The same dictionary must have been used for compression,
     // except that it is allowed to supply a dictionary for decompression even
     // if no dictionary was used for compression.
@@ -132,6 +162,7 @@ class ZstdReaderBase : public BufferedReader {
    private:
     bool growing_source_ = false;
     bool concatenate_ = false;
+    int max_window_log_ = kMaxWindowLog;
     ZstdDictionary dictionary_;
     RecyclingPoolOptions recycling_pool_options_;
   };
@@ -159,7 +190,8 @@ class ZstdReaderBase : public BufferedReader {
   explicit ZstdReaderBase(Closed) noexcept : BufferedReader(kClosed) {}
 
   explicit ZstdReaderBase(BufferOptions buffer_options, bool growing_source,
-                          bool concatenate, ZstdDictionary dictionary,
+                          bool concatenate, int max_window_log,
+                          ZstdDictionary dictionary,
                           RecyclingPoolOptions recycling_pool_options);
 
   ZstdReaderBase(ZstdReaderBase&& that) noexcept;
@@ -167,7 +199,7 @@ class ZstdReaderBase : public BufferedReader {
 
   void Reset(Closed);
   void Reset(BufferOptions buffer_options, bool growing_source,
-             bool concatenate, ZstdDictionary dictionary,
+             bool concatenate, int max_window_log, ZstdDictionary dictionary,
              RecyclingPoolOptions recycling_pool_options);
   void Initialize(Reader* src);
   ABSL_ATTRIBUTE_COLD absl::Status AnnotateOverSrc(absl::Status status);
@@ -205,6 +237,7 @@ class ZstdReaderBase : public BufferedReader {
   // source, then retrying when the source has grown.
   bool growing_source_ = false;
   bool concatenate_ = false;
+  int max_window_log_ = Options::kMaxWindowLog;
   Position initial_compressed_pos_ = 0;
   // If `true`, the source is truncated (without a clean end of the compressed
   // stream) at the current position. If the source does not grow, `Close()`
@@ -304,10 +337,12 @@ std::optional<uint32_t> ZstdDictId(Reader& src);
 
 inline ZstdReaderBase::ZstdReaderBase(
     BufferOptions buffer_options, bool growing_source, bool concatenate,
-    ZstdDictionary dictionary, RecyclingPoolOptions recycling_pool_options)
+    int max_window_log, ZstdDictionary dictionary,
+    RecyclingPoolOptions recycling_pool_options)
     : BufferedReader(buffer_options),
       growing_source_(growing_source),
       concatenate_(concatenate),
+      max_window_log_(max_window_log),
       dictionary_(std::move(dictionary)),
       recycling_pool_options_(recycling_pool_options) {}
 
@@ -315,6 +350,7 @@ inline ZstdReaderBase::ZstdReaderBase(ZstdReaderBase&& that) noexcept
     : BufferedReader(static_cast<BufferedReader&&>(that)),
       growing_source_(that.growing_source_),
       concatenate_(that.concatenate_),
+      max_window_log_(that.max_window_log_),
       initial_compressed_pos_(that.initial_compressed_pos_),
       truncated_(that.truncated_),
       just_initialized_(that.just_initialized_),
@@ -327,6 +363,7 @@ inline ZstdReaderBase& ZstdReaderBase::operator=(
   BufferedReader::operator=(static_cast<BufferedReader&&>(that));
   growing_source_ = that.growing_source_;
   concatenate_ = that.concatenate_;
+  max_window_log_ = that.max_window_log_;
   initial_compressed_pos_ = that.initial_compressed_pos_;
   truncated_ = that.truncated_;
   just_initialized_ = that.just_initialized_;
@@ -340,6 +377,7 @@ inline void ZstdReaderBase::Reset(Closed) {
   BufferedReader::Reset(kClosed);
   growing_source_ = false;
   concatenate_ = false;
+  max_window_log_ = Options::kMaxWindowLog;
   initial_compressed_pos_ = 0;
   truncated_ = false;
   just_initialized_ = false;
@@ -350,11 +388,12 @@ inline void ZstdReaderBase::Reset(Closed) {
 
 inline void ZstdReaderBase::Reset(BufferOptions buffer_options,
                                   bool growing_source, bool concatenate,
-                                  ZstdDictionary dictionary,
+                                  int max_window_log, ZstdDictionary dictionary,
                                   RecyclingPoolOptions recycling_pool_options) {
   BufferedReader::Reset(buffer_options);
   growing_source_ = growing_source;
   concatenate_ = concatenate;
+  max_window_log_ = max_window_log;
   initial_compressed_pos_ = 0;
   truncated_ = false;
   just_initialized_ = false;
@@ -366,7 +405,8 @@ inline void ZstdReaderBase::Reset(BufferOptions buffer_options,
 template <typename Src>
 inline ZstdReader<Src>::ZstdReader(Initializer<Src> src, Options options)
     : ZstdReaderBase(options.buffer_options(), options.growing_source(),
-                     options.concatenate(), std::move(options.dictionary()),
+                     options.concatenate(), options.max_window_log(),
+                     std::move(options.dictionary()),
                      options.recycling_pool_options()),
       src_(std::move(src)) {
   Initialize(src_.get());
@@ -381,7 +421,8 @@ inline void ZstdReader<Src>::Reset(Closed) {
 template <typename Src>
 inline void ZstdReader<Src>::Reset(Initializer<Src> src, Options options) {
   ZstdReaderBase::Reset(options.buffer_options(), options.growing_source(),
-                        options.concatenate(), std::move(options.dictionary()),
+                        options.concatenate(), options.max_window_log(),
+                        std::move(options.dictionary()),
                         options.recycling_pool_options());
   src_.Reset(std::move(src));
   Initialize(src_.get());

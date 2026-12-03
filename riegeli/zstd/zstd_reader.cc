@@ -13,6 +13,8 @@
 // limitations under the License.
 
 // Enables the experimental zstd API:
+//  * `ZSTD_WINDOWLOG_MIN`
+//  * `ZSTD_WINDOWLOG_MAX`
 //  * `ZSTD_FRAMEHEADERSIZE_PREFIX()`
 //  * `ZSTD_FRAMEHEADERSIZE_MAX`
 //  * `ZSTD_f_zstd1`
@@ -45,6 +47,9 @@
 #include "zstd.h"
 
 namespace riegeli {
+
+static_assert(ZstdReaderBase::Options::kMinWindowLog == ZSTD_WINDOWLOG_MIN);
+static_assert(ZstdReaderBase::Options::kMaxWindowLog == ZSTD_WINDOWLOG_MAX);
 
 void ZstdReaderBase::Initialize(Reader* src) {
   ABSL_DCHECK(src != nullptr)
@@ -90,11 +95,8 @@ inline void ZstdReaderBase::InitializeDecompressor(Reader& src) {
     return;
   }
   {
-    // Maximum window size could also be found with
-    // `ZSTD_dParam_getBounds(ZSTD_d_windowLogMax)`.
-    const size_t result =
-        ZSTD_DCtx_setParameter(decompressor_.get(), ZSTD_d_windowLogMax,
-                               sizeof(size_t) == 4 ? 30 : 31);
+    const size_t result = ZSTD_DCtx_setParameter(
+        decompressor_.get(), ZSTD_d_windowLogMax, max_window_log_);
     if (ABSL_PREDICT_FALSE(ZSTD_isError(result))) {
       Fail(absl::InternalError(
           absl::StrCat("ZSTD_DCtx_setParameter(ZSTD_d_windowLogMax) failed: ",
@@ -317,6 +319,7 @@ std::unique_ptr<Reader> ZstdReaderBase::NewReaderImpl(Position initial_pos) {
           ZstdReaderBase::Options()
               .set_growing_source(growing_source_)
               .set_concatenate(concatenate_)
+              .set_max_window_log(max_window_log_)
               .set_dictionary(dictionary_)
               .set_buffer_options(buffer_options())
               .set_recycling_pool_options(recycling_pool_options_));
