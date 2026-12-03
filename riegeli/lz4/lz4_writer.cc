@@ -113,18 +113,17 @@ void Lz4WriterBase::Initialize(Writer* dest, int compression_level,
 }
 
 void Lz4WriterBase::Done() {
+  if (ABSL_PREDICT_TRUE(ok()) && pledged_size_ != std::nullopt &&
+      ABSL_PREDICT_FALSE(pos() != *pledged_size_)) {
+    Fail(absl::FailedPreconditionError(
+        absl::StrCat("Actual size does not match pledged size: ", pos(),
+                     pos() > *pledged_size_ ? " > " : " < ", *pledged_size_)));
+  }
   stable_src_ = true;
   BufferedWriter::Done();
-  if (ABSL_PREDICT_TRUE(ok())) {
-    if (pledged_size_ != std::nullopt &&
-        ABSL_PREDICT_FALSE(start_pos() < *pledged_size_)) {
-      Fail(absl::FailedPreconditionError(
-          absl::StrCat("Actual size does not match pledged size: ", start_pos(),
-                       " < ", *pledged_size_)));
-    } else if (compressor_ != nullptr) {
-      Writer& dest = *DestWriter();
-      DoneCompression(dest);
-    }
+  if (ABSL_PREDICT_TRUE(ok()) && compressor_ != nullptr) {
+    Writer& dest = *DestWriter();
+    DoneCompression(dest);
   }
   compressor_.reset();
   dictionary_ = Lz4Dictionary();
