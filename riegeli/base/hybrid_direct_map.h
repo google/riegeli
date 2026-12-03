@@ -34,7 +34,6 @@
 #include "absl/log/absl_log.h"
 #include "riegeli/base/arithmetic.h"
 #include "riegeli/base/compare.h"
-#include "riegeli/base/hybrid_direct_common.h"  // IWYU pragma: export
 #include "riegeli/base/hybrid_direct_internal.h"
 #include "riegeli/base/invoker.h"
 #include "riegeli/base/iterable.h"
@@ -43,6 +42,110 @@
 ABSL_POINTERS_DEFAULT_NONNULL
 
 namespace riegeli {
+
+// The default `Traits` parameter for `HybridDirectMap`, which specifies a
+// mapping of keys to an unsigned integer type.
+//
+// Key types supported by default are integral types, enum types, and types
+// supporting `RiegeliHybridDirectToRawKey()` as below. The latter takes
+// precedence.
+//
+// To override `HybridDirectTraits` for a type `Key`, define a free function
+// `friend RawKey RiegeliHybridDirectToRawKey(Key key)` as a friend of `Key`
+// inside class definition or in the same namespace as `Key`, so that it can be
+// found via ADL. Different `Key` values must yield different `RawKey` values.
+//
+// Optionally, define also a free function
+// `friend Key RiegeliHybridDirectFromRawKey(RawKey raw_key, Key*)`.
+// This is needed only for iterators.
+//
+// The second argument of `RiegeliHybridDirectFromRawKey()` is always a null
+// pointer, used to choose the right overload based on the type.
+//
+// `expected_min_key` is the expected lower bound of keys. Keys smaller than
+// that are never put in the array. `expected_min_key` has a type which supports
+// `static_cast<RawKey>(expected_min_key)`.
+template <typename Key, auto expected_min_key = 0, typename Enable = void>
+struct HybridDirectTraits;
+
+template <typename Key, auto expected_min_key>
+struct HybridDirectTraits<
+    Key, expected_min_key,
+    std::enable_if_t<
+        hybrid_direct_internal::HasRiegeliHybridDirectToRawKey<Key>::value>> {
+ private:
+  using RawKey = decltype(RiegeliHybridDirectToRawKey(std::declval<Key>()));
+
+ public:
+  static RawKey ToRawKey(Key key) {
+    // Wrap-around is not an error.
+    return static_cast<RawKey>(RiegeliHybridDirectToRawKey(key) -
+                               static_cast<RawKey>(expected_min_key));
+  }
+
+  template <
+      typename DependentKey = Key,
+      std::enable_if_t<hybrid_direct_internal::HasRiegeliHybridDirectFromRawKey<
+                           DependentKey>::value,
+                       int> = 0>
+  static Key FromRawKey(RawKey raw_key) {
+    // Wrap-around is not an error.
+    return RiegeliHybridDirectFromRawKey(
+        static_cast<RawKey>(raw_key + static_cast<RawKey>(expected_min_key)),
+        static_cast<Key*>(nullptr));
+  }
+};
+
+template <typename Key, auto expected_min_key>
+struct HybridDirectTraits<
+    Key, expected_min_key,
+    std::enable_if_t<std::conjunction_v<
+        std::negation<
+            hybrid_direct_internal::HasRiegeliHybridDirectToRawKey<Key>>,
+        std::is_integral<Key>>>> {
+ private:
+  using RawKey = std::make_unsigned_t<Key>;
+
+ public:
+  static RawKey ToRawKey(Key key) {
+    // Wrap-around is not an error.
+    return static_cast<RawKey>(static_cast<RawKey>(key) -
+                               static_cast<RawKey>(expected_min_key));
+  }
+
+  static Key FromRawKey(RawKey raw_key) {
+    // Wrap-around is not an error.
+    return static_cast<Key>(
+        static_cast<RawKey>(raw_key + static_cast<RawKey>(expected_min_key)));
+  }
+};
+
+template <typename Key, auto expected_min_key>
+struct HybridDirectTraits<
+    Key, expected_min_key,
+    std::enable_if_t<std::conjunction_v<
+        std::negation<
+            hybrid_direct_internal::HasRiegeliHybridDirectToRawKey<Key>>,
+        std::is_enum<Key>>>> {
+ private:
+  using RawKey = std::make_unsigned_t<std::underlying_type_t<Key>>;
+
+ public:
+  static RawKey ToRawKey(Key key) {
+    // Wrap-around is not an error.
+    return static_cast<RawKey>(static_cast<RawKey>(key) -
+                               static_cast<RawKey>(expected_min_key));
+  }
+
+  static Key FromRawKey(RawKey raw_key) {
+    // Wrap-around is not an error.
+    return static_cast<Key>(
+        static_cast<RawKey>(raw_key + static_cast<RawKey>(expected_min_key)));
+  }
+};
+
+// The default `direct_capacity` parameter for `HybridDirectMap` building.
+constexpr size_t kHybridDirectDefaultDirectCapacity = 128;
 
 namespace hybrid_direct_internal {
 

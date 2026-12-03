@@ -639,10 +639,7 @@ cc_library(
 # TODO: Eliminate.
 cc_library(
     name = "hybrid_direct_map",
-    srcs = [
-        "hybrid_direct_common.h",
-        "hybrid_direct_internal.h",
-    ],
+    srcs = ["hybrid_direct_internal.h"],
     hdrs = ["hybrid_direct_map.h"],
     visibility = ["//riegeli:__subpackages__"],
     deps = [
@@ -656,27 +653,6 @@ cc_library(
         "@com_google_absl//absl/container:flat_hash_map",
         "@com_google_absl//absl/log:absl_check",
         "@com_google_absl//absl/log:absl_log",
-    ],
-)
-
-# TODO: Eliminate.
-cc_library(
-    name = "hybrid_direct_set",
-    srcs = [
-        "hybrid_direct_common.h",
-        "hybrid_direct_internal.h",
-    ],
-    hdrs = ["hybrid_direct_set.h"],
-    visibility = ["//riegeli:__subpackages__"],
-    deps = [
-        ":arithmetic",
-        ":compare",
-        ":iterable",
-        ":type_traits",
-        "@com_google_absl//absl/base:core_headers",
-        "@com_google_absl//absl/base:nullability",
-        "@com_google_absl//absl/container:flat_hash_set",
-        "@com_google_absl//absl/log:absl_check",
     ],
 )
 

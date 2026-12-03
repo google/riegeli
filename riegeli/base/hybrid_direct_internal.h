@@ -33,6 +33,26 @@ ABSL_POINTERS_DEFAULT_NONNULL
 
 namespace riegeli::hybrid_direct_internal {
 
+template <typename Key, typename Enable = void>
+struct HasRiegeliHybridDirectToRawKey : std::false_type {};
+
+template <typename Key>
+struct HasRiegeliHybridDirectToRawKey<
+    Key, std::enable_if_t<std::is_unsigned_v<
+             decltype(RiegeliHybridDirectToRawKey(std::declval<Key>()))>>>
+    : std::true_type {};
+
+template <typename Key, typename Enable = void>
+struct HasRiegeliHybridDirectFromRawKey : std::false_type {};
+
+template <typename Key>
+struct HasRiegeliHybridDirectFromRawKey<
+    Key, std::enable_if_t<std::is_convertible_v<
+             decltype(RiegeliHybridDirectFromRawKey(
+                 RiegeliHybridDirectToRawKey(std::declval<Key>()),
+                 static_cast<Key*>(nullptr))),
+             Key>>> : std::true_type {};
+
 // Wraps a `T` which is constructed explicitly later, rather than when
 // `DelayedConstructor<T>` is constructed.
 //
@@ -238,7 +258,7 @@ inline void AssignToAssumedNull(Dest& dest, Src&& src) {
 }
 
 // An iterator over a sequence of consecutive indices. Does not support the full
-// iterator API, only what is needed by `HybridDirectMap` and `HybridDirectSet`.
+// iterator API, only what is needed by `HybridDirectMap`.
 template <typename Index>
 class IndexIterator : public WithEqual<IndexIterator<Index>> {
  public:
