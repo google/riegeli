@@ -80,23 +80,6 @@ cc_library(
     ],
 )
 
-# TODO: Migrate to .DebugString() or absl::CHexEscape().
-cc_library(
-    name = "debug",
-    srcs = ["debug.cc"],
-    hdrs = ["debug.h"],
-    visibility = ["//riegeli:__subpackages__"],
-    deps = [
-        ":stream_utils",
-        "@com_google_absl//absl/base:core_headers",
-        "@com_google_absl//absl/base:nullability",
-        "@com_google_absl//absl/strings",
-        "@com_google_absl//absl/strings:cord",
-        "@com_google_absl//absl/strings:string_view",
-        "@com_google_absl//absl/types:span",
-    ],
-)
-
 cc_library(
     name = "memory_annotations",
     hdrs = ["memory_annotations.h"],
@@ -665,7 +648,6 @@ cc_library(
     deps = [
         ":arithmetic",
         ":compare",
-        ":debug",
         ":initializer",
         ":iterable",
         ":type_traits",

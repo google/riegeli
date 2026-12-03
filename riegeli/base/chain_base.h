@@ -379,12 +379,6 @@ class Chain : public WithCompare<Chain, absl::string_view> {
     return dest;
   }
 
-  // Supports `riegeli::Debug()`.
-  template <typename DebugStream>
-  friend void RiegeliDebug(const Chain& src, DebugStream& dest) {
-    src.Debug(dest);
-  }
-
   // Supports `absl::Format(&chain, format, args...)`.
   friend void AbslFormatFlush(Chain* dest, absl::string_view src) {
     dest->Append(src);
@@ -560,8 +554,6 @@ class Chain : public WithCompare<Chain, absl::string_view> {
   template <typename Sink>
   void Stringify(Sink& dest) const;
   void Output(std::ostream& dest) const;
-  template <typename DebugStream>
-  void Debug(DebugStream& dest) const;
 
   BlockPtrs block_ptrs_;
 

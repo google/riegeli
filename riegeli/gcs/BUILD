@@ -14,7 +14,6 @@ cc_library(
     deps = [
         "//riegeli/base:arithmetic",
         "//riegeli/base:compare",
-        "//riegeli/base:debug",
         "//riegeli/base:global",
         "//riegeli/base:reset",
         "//riegeli/base:string_ref",

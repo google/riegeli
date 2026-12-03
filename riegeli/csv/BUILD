@@ -14,7 +14,6 @@ cc_library(
     deps = [
         ":csv_record",
         "//riegeli/base:arithmetic",
-        "//riegeli/base:debug",
         "//riegeli/base:dependency",
         "//riegeli/base:initializer",
         "//riegeli/base:object",
@@ -40,7 +39,6 @@ cc_library(
     deps = [
         ":csv_record",
         "//riegeli/base:arithmetic",
-        "//riegeli/base:debug",
         "//riegeli/base:dependency",
         "//riegeli/base:initializer",
         "//riegeli/base:iterable",

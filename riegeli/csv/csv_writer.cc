@@ -19,15 +19,16 @@
 #include <array>
 #include <cstring>
 #include <optional>
+#include <string>
 #include <utility>
 
 #include "absl/base/optimization.h"
 #include "absl/log/absl_check.h"
 #include "absl/status/status.h"
+#include "absl/strings/escaping.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/string_view.h"
 #include "riegeli/base/arithmetic.h"
-#include "riegeli/base/debug.h"
 #include "riegeli/base/status.h"
 #include "riegeli/bytes/writer.h"
 #include "riegeli/csv/csv_record.h"
@@ -35,6 +36,14 @@
 #include "riegeli/lines/newline.h"
 
 namespace riegeli {
+
+namespace {
+
+inline std::string DebugChar(char ch) {
+  return absl::StrCat("'", absl::CHexEscape(absl::string_view(&ch, 1)), "'");
+}
+
+}  // namespace
 
 void CsvWriterBase::Initialize(Writer* dest, Options&& options) {
   ABSL_DCHECK(dest != nullptr)
@@ -59,20 +68,20 @@ void CsvWriterBase::Initialize(Writer* dest, Options&& options) {
                          *options.comment() == '\r')) {
     Fail(absl::InvalidArgumentError(
         absl::StrCat("Comment character conflicts with record separator: ",
-                     riegeli::Debug(*options.comment()))));
+                     DebugChar(*options.comment()))));
     return;
   }
   if (ABSL_PREDICT_FALSE(options.field_separator() == '\n' ||
                          options.field_separator() == '\r')) {
     Fail(absl::InvalidArgumentError(
         absl::StrCat("Field separator conflicts with record separator: ",
-                     riegeli::Debug(options.field_separator()))));
+                     DebugChar(options.field_separator()))));
     return;
   }
   if (ABSL_PREDICT_FALSE(options.field_separator() == options.comment())) {
     Fail(absl::InvalidArgumentError(
         absl::StrCat("Field separator conflicts with comment character: ",
-                     riegeli::Debug(options.field_separator()))));
+                     DebugChar(options.field_separator()))));
     return;
   }
   if (options.quote() != std::nullopt) {
@@ -80,19 +89,19 @@ void CsvWriterBase::Initialize(Writer* dest, Options&& options) {
                            *options.quote() == '\r')) {
       Fail(absl::InvalidArgumentError(
           absl::StrCat("Quote character conflicts with record separator: ",
-                       riegeli::Debug(*options.quote()))));
+                       DebugChar(*options.quote()))));
       return;
     }
     if (ABSL_PREDICT_FALSE(*options.quote() == options.comment())) {
       Fail(absl::InvalidArgumentError(
           absl::StrCat("Quote character conflicts with comment character: ",
-                       riegeli::Debug(*options.quote()))));
+                       DebugChar(*options.quote()))));
       return;
     }
     if (ABSL_PREDICT_FALSE(*options.quote() == options.field_separator())) {
       Fail(absl::InvalidArgumentError(
           absl::StrCat("Quote character conflicts with field separator: ",
-                       riegeli::Debug(*options.quote()))));
+                       DebugChar(*options.quote()))));
       return;
     }
   }
@@ -203,9 +212,8 @@ bool CsvWriterBase::WriteField(Writer& dest, absl::string_view field) {
       if (ABSL_PREDICT_FALSE(quote_ == std::nullopt)) {
         return Fail(absl::InvalidArgumentError(
             absl::StrCat("If quoting is turned off, special characters inside "
-                         "fields are not "
-                         "expressible: ",
-                         riegeli::Debug(field[i]))));
+                         "fields are not expressible: ",
+                         DebugChar(field[i]))));
       }
       return WriteQuoted(dest, field, i);
     }

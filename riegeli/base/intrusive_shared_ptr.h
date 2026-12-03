@@ -313,12 +313,6 @@ class ABSL_ATTRIBUTE_TRIVIAL_ABI ABSL_NULLABILITY_COMPATIBLE IntrusiveSharedPtr
                            });
   }
 
-  // Supports `riegeli::Debug()`.
-  template <typename DebugStream>
-  friend void RiegeliDebug(const IntrusiveSharedPtr& src, DebugStream& dest) {
-    dest.Debug(src.get());
-  }
-
   // Supports `MemoryEstimator`.
   template <typename MemoryEstimator>
   friend void RiegeliRegisterSubobjects(const IntrusiveSharedPtr* self,

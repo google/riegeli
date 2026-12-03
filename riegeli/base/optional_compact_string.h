@@ -223,17 +223,6 @@ class ABSL_ATTRIBUTE_TRIVIAL_ABI OptionalCompactString
     CompactString::RegisterSubobjects(self->repr_, memory_estimator);
   }
 
-  // Supports `riegeli::Debug()`.
-  template <typename DebugStream>
-  friend void RiegeliDebug(const OptionalCompactString& src,
-                           DebugStream& dest) {
-    if (src == nullptr) {
-      dest.Debug(nullptr);
-    } else {
-      dest.Debug(*src);
-    }
-  }
-
  private:
   static constexpr uintptr_t kNullRepr = 0;
 

@@ -24,11 +24,11 @@
 
 #include "absl/base/optimization.h"
 #include "absl/status/status.h"
+#include "absl/strings/escaping.h"
 #include "absl/strings/match.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/string_view.h"
 #include "riegeli/base/arithmetic.h"
-#include "riegeli/base/debug.h"
 #include "riegeli/base/global.h"
 #include "riegeli/bytes/ostream_writer.h"
 #include "riegeli/bytes/string_writer.h"
@@ -123,7 +123,7 @@ const absl::Status& GcsObject::MovedFromStatus() {
 inline bool GcsObject::FailParsing(absl::string_view message,
                                    absl::string_view context) {
   status_ = absl::InvalidArgumentError(
-      absl::StrCat(message, ": ", riegeli::Debug(context)));
+      absl::StrCat(message, ": \"", absl::CHexEscape(context), "\""));
   return false;
 }
 

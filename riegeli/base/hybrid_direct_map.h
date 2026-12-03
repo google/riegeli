@@ -34,7 +34,6 @@
 #include "absl/log/absl_log.h"
 #include "riegeli/base/arithmetic.h"
 #include "riegeli/base/compare.h"
-#include "riegeli/base/debug.h"
 #include "riegeli/base/hybrid_direct_common.h"  // IWYU pragma: export
 #include "riegeli/base/hybrid_direct_internal.h"
 #include "riegeli/base/invoker.h"
@@ -154,7 +153,7 @@ class HybridDirectMapImpl {
   CopyDirectMap(DelayedConstructor<Value>* absl_nullable dest_values) const;
   absl_nullable std::unique_ptr<SlowMap> CopySlowMap() const;
 
-  [[noreturn]] static void KeyNotFound(Key key);
+  [[noreturn]] static void KeyNotFound(RawKey raw_key);
 
   size_t FirstRawKey() const;
 
@@ -948,19 +947,20 @@ HybridDirectMapImpl<Key, Value, Traits>::at(Key key) const
   const RawKey raw_key = Traits::ToRawKey(key);
   if (raw_key < direct_map_.get_deleter().size()) {
     const Value* const absl_nullable value = direct_map_[raw_key];
-    if (ABSL_PREDICT_FALSE(value == nullptr)) KeyNotFound(key);
+    if (ABSL_PREDICT_FALSE(value == nullptr)) KeyNotFound(raw_key);
     return *value;
   }
-  if (ABSL_PREDICT_FALSE(slow_map_ == nullptr)) KeyNotFound(key);
+  if (ABSL_PREDICT_FALSE(slow_map_ == nullptr)) KeyNotFound(raw_key);
   const auto iter = slow_map_->find(raw_key);
-  if (ABSL_PREDICT_FALSE(iter == slow_map_->end())) KeyNotFound(key);
+  if (ABSL_PREDICT_FALSE(iter == slow_map_->end())) KeyNotFound(raw_key);
   return iter->second;
 }
 
 template <typename Key, typename Value, typename Traits>
 [[noreturn]] void HybridDirectMapImpl<Key, Value, Traits>::KeyNotFound(
-    Key key) {
-  ABSL_LOG(FATAL) << "HybridDirectMap key not found: " << riegeli::Debug(key);
+    RawKey raw_key) {
+  ABSL_LOG(FATAL) << "HybridDirectMap key not found (raw key: " << +raw_key
+                  << ")";
 }
 
 template <typename Key, typename Value, typename Traits>

@@ -26,11 +26,11 @@
 #include "absl/base/optimization.h"
 #include "absl/log/absl_check.h"
 #include "absl/status/status.h"
+#include "absl/strings/escaping.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/string_view.h"
 #include "absl/types/span.h"
 #include "riegeli/base/arithmetic.h"
-#include "riegeli/base/debug.h"
 #include "riegeli/base/maker.h"
 #include "riegeli/base/status.h"
 #include "riegeli/bytes/reader.h"
@@ -40,6 +40,14 @@
 #include "riegeli/lines/line_reading.h"
 
 namespace riegeli {
+
+namespace {
+
+inline std::string DebugChar(char ch) {
+  return absl::StrCat("'", absl::CHexEscape(absl::string_view(&ch, 1)), "'");
+}
+
+}  // namespace
 
 void CsvReaderBase::Initialize(Reader* src, Options&& options) {
   ABSL_DCHECK(src != nullptr)
@@ -60,20 +68,20 @@ void CsvReaderBase::Initialize(Reader* src, Options&& options) {
                          *options.comment() == '\r')) {
     Fail(absl::InvalidArgumentError(
         absl::StrCat("Comment character conflicts with record separator: ",
-                     riegeli::Debug(*options.comment()))));
+                     DebugChar(*options.comment()))));
     return;
   }
   if (ABSL_PREDICT_FALSE(options.field_separator() == '\n' ||
                          options.field_separator() == '\r')) {
     Fail(absl::InvalidArgumentError(
         absl::StrCat("Field separator conflicts with record separator: ",
-                     riegeli::Debug(options.field_separator()))));
+                     DebugChar(options.field_separator()))));
     return;
   }
   if (ABSL_PREDICT_FALSE(options.field_separator() == options.comment())) {
     Fail(absl::InvalidArgumentError(
         absl::StrCat("Field separator conflicts with comment character: ",
-                     riegeli::Debug(options.field_separator()))));
+                     DebugChar(options.field_separator()))));
     return;
   }
   if (options.quote() != std::nullopt) {
@@ -81,19 +89,19 @@ void CsvReaderBase::Initialize(Reader* src, Options&& options) {
                            *options.quote() == '\r')) {
       Fail(absl::InvalidArgumentError(
           absl::StrCat("Quote character conflicts with record separator: ",
-                       riegeli::Debug(*options.quote()))));
+                       DebugChar(*options.quote()))));
       return;
     }
     if (ABSL_PREDICT_FALSE(*options.quote() == options.comment())) {
       Fail(absl::InvalidArgumentError(
           absl::StrCat("Quote character conflicts with comment character: ",
-                       riegeli::Debug(*options.quote()))));
+                       DebugChar(*options.quote()))));
       return;
     }
     if (ABSL_PREDICT_FALSE(*options.quote() == options.field_separator())) {
       Fail(absl::InvalidArgumentError(
           absl::StrCat("Quote character conflicts with field separator: ",
-                       riegeli::Debug(*options.quote()))));
+                       DebugChar(*options.quote()))));
       return;
     }
   }
@@ -102,25 +110,25 @@ void CsvReaderBase::Initialize(Reader* src, Options&& options) {
                            *options.escape() == '\r')) {
       Fail(absl::InvalidArgumentError(
           absl::StrCat("Escape character conflicts with record separator: ",
-                       riegeli::Debug(*options.escape()))));
+                       DebugChar(*options.escape()))));
       return;
     }
     if (ABSL_PREDICT_FALSE(*options.escape() == options.comment())) {
       Fail(absl::InvalidArgumentError(
           absl::StrCat("Escape character conflicts with comment character: ",
-                       riegeli::Debug(*options.escape()))));
+                       DebugChar(*options.escape()))));
       return;
     }
     if (ABSL_PREDICT_FALSE(*options.escape() == options.field_separator())) {
       Fail(absl::InvalidArgumentError(
           absl::StrCat("Escape character conflicts with field separator: ",
-                       riegeli::Debug(*options.escape()))));
+                       DebugChar(*options.escape()))));
       return;
     }
     if (ABSL_PREDICT_FALSE(*options.escape() == options.quote())) {
       Fail(absl::InvalidArgumentError(
           absl::StrCat("Escape character conflicts with quote character: ",
-                       riegeli::Debug(*options.escape()))));
+                       DebugChar(*options.escape()))));
       return;
     }
   }

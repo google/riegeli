@@ -452,15 +452,6 @@ class LinearSortedStringSet::SplitElement
     return dest;
   }
 
-  // Supports `riegeli::Debug()`.
-  template <typename DebugStream>
-  friend void RiegeliDebug(const SplitElement& src, DebugStream& dest) {
-    dest.DebugStringQuote();
-    dest.DebugStringFragment(src.prefix());
-    dest.DebugStringFragment(src.suffix());
-    dest.DebugStringQuote();
-  }
-
  private:
   static bool Equal(const SplitElement& a, const SplitElement& b);
   static StrongOrdering Compare(const SplitElement& a, const SplitElement& b);

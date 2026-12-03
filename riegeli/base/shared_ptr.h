@@ -241,12 +241,6 @@ class ABSL_ATTRIBUTE_TRIVIAL_ABI ABSL_NULLABILITY_COMPATIBLE SharedPtr
         [](void* ptr) { SharedPtr::DeleteReleased(static_cast<T*>(ptr)); });
   }
 
-  // Supports `riegeli::Debug()`.
-  template <typename DebugStream>
-  friend void RiegeliDebug(const SharedPtr& src, DebugStream& dest) {
-    dest.Debug(src.get());
-  }
-
   // Supports `MemoryEstimator`.
   template <typename MemoryEstimator>
   friend void RiegeliRegisterSubobjects(const SharedPtr* self,
