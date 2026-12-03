@@ -237,7 +237,13 @@ bool SnappyWriterBase::WriteSlow(ByteFill src) {
   riegeli::null_safe_memset(cursor(), src.fill(), first_length);
   move_cursor(first_length);
   src.Extract(first_length);
-  Write(src.Extract(RoundDown<kBlockSize>(IntCast<size_t>(src.size()))));
+  if (const size_t middle_length =
+          RoundDown<kBlockSize>(IntCast<size_t>(src.size()));
+      middle_length > 0) {
+    if (ABSL_PREDICT_FALSE(!SyncBuffer())) return false;
+    move_start_pos(middle_length);
+    src.Extract(middle_length).AppendTo(uncompressed_, options_);
+  }
   const size_t last_length = IntCast<size_t>(src.size());
   if (ABSL_PREDICT_FALSE(!Push(last_length))) return false;
   riegeli::null_safe_memset(cursor(), src.fill(), last_length);
