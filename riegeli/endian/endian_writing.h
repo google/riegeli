@@ -22,11 +22,11 @@
 #include "absl/base/casts.h"
 #include "absl/base/config.h"
 #include "absl/base/optimization.h"
+#include "absl/meta/type_traits.h"
 #include "absl/numeric/int128.h"
 #include "absl/strings/string_view.h"
 #include "absl/types/span.h"
 #include "riegeli/base/null_safe_memcpy.h"
-#include "riegeli/base/type_traits.h"
 #include "riegeli/bytes/backward_writer.h"
 #include "riegeli/bytes/writer.h"
 
@@ -39,9 +39,9 @@ namespace riegeli {
 //
 // Writes `sizeof(T)` bytes to `dest[]`.
 template <typename T>
-void WriteLittleEndian(type_identity_t<T> data, char* dest);
+void WriteLittleEndian(absl::type_identity_t<T> data, char* dest);
 template <typename T>
-void WriteBigEndian(type_identity_t<T> data, char* dest);
+void WriteBigEndian(absl::type_identity_t<T> data, char* dest);
 
 // Writes an array of numbers in a fixed width Little/Big Endian encoding.
 // The width of the encoding is determined by the template argument, which
@@ -53,9 +53,11 @@ void WriteBigEndian(type_identity_t<T> data, char* dest);
 //
 // Writes `data.size() * sizeof(T)` bytes to `dest[]`.
 template <typename T>
-void WriteLittleEndians(absl::Span<const type_identity_t<T>> data, char* dest);
+void WriteLittleEndians(absl::Span<const absl::type_identity_t<T>> data,
+                        char* dest);
 template <typename T>
-void WriteBigEndians(absl::Span<const type_identity_t<T>> data, char* dest);
+void WriteBigEndians(absl::Span<const absl::type_identity_t<T>> data,
+                     char* dest);
 
 // Writes a number in a fixed width Little/Big Endian encoding. The width of
 // the encoding is determined by the template argument, which must be one of:
@@ -65,9 +67,9 @@ void WriteBigEndians(absl::Span<const type_identity_t<T>> data, char* dest);
 //  * `true`  - success (`dest.ok()`)
 //  * `false` - failure (`!dest.ok()`)
 template <typename T>
-bool WriteLittleEndian(type_identity_t<T> data, Writer& dest);
+bool WriteLittleEndian(absl::type_identity_t<T> data, Writer& dest);
 template <typename T>
-bool WriteBigEndian(type_identity_t<T> data, Writer& dest);
+bool WriteBigEndian(absl::type_identity_t<T> data, Writer& dest);
 
 // Writes an array of numbers in a fixed width Little/Big Endian encoding.
 // The width of the encoding is determined by the template argument, which
@@ -81,10 +83,11 @@ bool WriteBigEndian(type_identity_t<T> data, Writer& dest);
 //  * `true`  - success (`dest.ok()`)
 //  * `false` - failure (`!dest.ok()`)
 template <typename T>
-bool WriteLittleEndians(absl::Span<const type_identity_t<T>> data,
+bool WriteLittleEndians(absl::Span<const absl::type_identity_t<T>> data,
                         Writer& dest);
 template <typename T>
-bool WriteBigEndians(absl::Span<const type_identity_t<T>> data, Writer& dest);
+bool WriteBigEndians(absl::Span<const absl::type_identity_t<T>> data,
+                     Writer& dest);
 
 // Writes a number in a fixed width Little/Big Endian encoding to a
 // `BackwardWriter`. The width of the encoding is determined by the template
@@ -95,9 +98,9 @@ bool WriteBigEndians(absl::Span<const type_identity_t<T>> data, Writer& dest);
 //  * `true`  - success (`dest.ok()`)
 //  * `false` - failure (`!dest.ok()`)
 template <typename T>
-bool WriteLittleEndian(type_identity_t<T> data, BackwardWriter& dest);
+bool WriteLittleEndian(absl::type_identity_t<T> data, BackwardWriter& dest);
 template <typename T>
-bool WriteBigEndian(type_identity_t<T> data, BackwardWriter& dest);
+bool WriteBigEndian(absl::type_identity_t<T> data, BackwardWriter& dest);
 
 // Writes an array of numbers in a fixed width Little/Big Endian encoding to a
 // `BackwardWriter`. The width of the encoding is determined by the template
@@ -111,10 +114,10 @@ bool WriteBigEndian(type_identity_t<T> data, BackwardWriter& dest);
 //  * `true`  - success (`dest.ok()`)
 //  * `false` - failure (`!dest.ok()`)
 template <typename T>
-bool WriteLittleEndians(absl::Span<const type_identity_t<T>> data,
+bool WriteLittleEndians(absl::Span<const absl::type_identity_t<T>> data,
                         BackwardWriter& dest);
 template <typename T>
-bool WriteBigEndians(absl::Span<const type_identity_t<T>> data,
+bool WriteBigEndians(absl::Span<const absl::type_identity_t<T>> data,
                      BackwardWriter& dest);
 
 // Implementation details follow.
@@ -297,7 +300,7 @@ inline void WriteBigEndian<double>(double data, char* dest) {
 }
 
 template <typename T>
-inline void WriteLittleEndians(absl::Span<const type_identity_t<T>> data,
+inline void WriteLittleEndians(absl::Span<const absl::type_identity_t<T>> data,
                                char* dest) {
 #if ABSL_IS_LITTLE_ENDIAN
   riegeli::null_safe_memcpy(dest, data.data(), data.size() * sizeof(T));
@@ -322,7 +325,7 @@ inline void WriteLittleEndians<int8_t>(absl::Span<const int8_t> data,
 }
 
 template <typename T>
-inline void WriteBigEndians(absl::Span<const type_identity_t<T>> data,
+inline void WriteBigEndians(absl::Span<const absl::type_identity_t<T>> data,
                             char* dest) {
 #if ABSL_IS_BIG_ENDIAN
   riegeli::null_safe_memcpy(dest, data.data(), data.size() * sizeof(T));
@@ -346,7 +349,7 @@ inline void WriteBigEndians<int8_t>(absl::Span<const int8_t> data, char* dest) {
 }
 
 template <typename T>
-inline bool WriteLittleEndian(type_identity_t<T> data, Writer& dest) {
+inline bool WriteLittleEndian(absl::type_identity_t<T> data, Writer& dest) {
   if (ABSL_PREDICT_FALSE(!dest.Push(sizeof(T)))) return false;
   WriteLittleEndian<T>(data, dest.cursor());
   dest.move_cursor(sizeof(T));
@@ -364,7 +367,7 @@ inline bool WriteLittleEndian<int8_t>(int8_t data, Writer& dest) {
 }
 
 template <typename T>
-inline bool WriteBigEndian(type_identity_t<T> data, Writer& dest) {
+inline bool WriteBigEndian(absl::type_identity_t<T> data, Writer& dest) {
   if (ABSL_PREDICT_FALSE(!dest.Push(sizeof(T)))) return false;
   WriteBigEndian<T>(data, dest.cursor());
   dest.move_cursor(sizeof(T));
@@ -382,7 +385,7 @@ inline bool WriteBigEndian<int8_t>(int8_t data, Writer& dest) {
 }
 
 template <typename T>
-inline bool WriteLittleEndians(absl::Span<const type_identity_t<T>> data,
+inline bool WriteLittleEndians(absl::Span<const absl::type_identity_t<T>> data,
                                Writer& dest) {
 #if ABSL_IS_LITTLE_ENDIAN
   return dest.Write(absl::string_view(
@@ -410,7 +413,7 @@ inline bool WriteLittleEndians<int8_t>(absl::Span<const int8_t> data,
 }
 
 template <typename T>
-inline bool WriteBigEndians(absl::Span<const type_identity_t<T>> data,
+inline bool WriteBigEndians(absl::Span<const absl::type_identity_t<T>> data,
                             Writer& dest) {
 #if ABSL_IS_BIG_ENDIAN
   return dest.Write(absl::string_view(
@@ -438,7 +441,8 @@ inline bool WriteBigEndians<int8_t>(absl::Span<const int8_t> data,
 }
 
 template <typename T>
-inline bool WriteLittleEndian(type_identity_t<T> data, BackwardWriter& dest) {
+inline bool WriteLittleEndian(absl::type_identity_t<T> data,
+                              BackwardWriter& dest) {
   if (ABSL_PREDICT_FALSE(!dest.Push(sizeof(T)))) return false;
   dest.move_cursor(sizeof(T));
   WriteLittleEndian<T>(data, dest.cursor());
@@ -456,7 +460,8 @@ inline bool WriteLittleEndian<int8_t>(int8_t data, BackwardWriter& dest) {
 }
 
 template <typename T>
-inline bool WriteBigEndian(type_identity_t<T> data, BackwardWriter& dest) {
+inline bool WriteBigEndian(absl::type_identity_t<T> data,
+                           BackwardWriter& dest) {
   if (ABSL_PREDICT_FALSE(!dest.Push(sizeof(T)))) return false;
   dest.move_cursor(sizeof(T));
   WriteBigEndian<T>(data, dest.cursor());
@@ -474,7 +479,7 @@ inline bool WriteBigEndian<int8_t>(int8_t data, BackwardWriter& dest) {
 }
 
 template <typename T>
-inline bool WriteLittleEndians(absl::Span<const type_identity_t<T>> data,
+inline bool WriteLittleEndians(absl::Span<const absl::type_identity_t<T>> data,
                                BackwardWriter& dest) {
 #if ABSL_IS_LITTLE_ENDIAN
   return dest.Write(absl::string_view(
@@ -502,7 +507,7 @@ inline bool WriteLittleEndians<int8_t>(absl::Span<const int8_t> data,
 }
 
 template <typename T>
-inline bool WriteBigEndians(absl::Span<const type_identity_t<T>> data,
+inline bool WriteBigEndians(absl::Span<const absl::type_identity_t<T>> data,
                             BackwardWriter& dest) {
 #if ABSL_IS_BIG_ENDIAN
   return dest.Write(absl::string_view(

@@ -22,10 +22,10 @@
 #include "absl/base/casts.h"
 #include "absl/base/config.h"
 #include "absl/base/optimization.h"
+#include "absl/meta/type_traits.h"
 #include "absl/numeric/int128.h"
 #include "absl/types/span.h"
 #include "riegeli/base/null_safe_memcpy.h"
-#include "riegeli/base/type_traits.h"
 #include "riegeli/bytes/reader.h"
 
 namespace riegeli {
@@ -51,9 +51,10 @@ T ReadBigEndian(const char* src);
 //
 // Reads `dest.size() * sizeof(T)` bytes from `src[]`.
 template <typename T>
-void ReadLittleEndians(const char* src, absl::Span<type_identity_t<T>> dest);
+void ReadLittleEndians(const char* src,
+                       absl::Span<absl::type_identity_t<T>> dest);
 template <typename T>
-void ReadBigEndians(const char* src, absl::Span<type_identity_t<T>> dest);
+void ReadBigEndians(const char* src, absl::Span<absl::type_identity_t<T>> dest);
 
 // Reads a number in a fixed width Little/Big Endian encoding. The width of
 // the encoding is determined by the template argument, which must be one of:
@@ -68,9 +69,9 @@ void ReadBigEndians(const char* src, absl::Span<type_identity_t<T>> dest);
 //                                 (`src` position is unchanged,
 //                                 `dest` is undefined)
 template <typename T>
-bool ReadLittleEndian(Reader& src, type_identity_t<T>& dest);
+bool ReadLittleEndian(Reader& src, absl::type_identity_t<T>& dest);
 template <typename T>
-bool ReadBigEndian(Reader& src, type_identity_t<T>& dest);
+bool ReadBigEndian(Reader& src, absl::type_identity_t<T>& dest);
 
 // Reads an array of numbers in a fixed width Little/Big Endian encoding.
 // The width of the encoding is determined by the template argument, which
@@ -89,9 +90,9 @@ bool ReadBigEndian(Reader& src, type_identity_t<T>& dest);
 //                                 (`src` position is undefined,
 //                                 `dest[]` is undefined)
 template <typename T>
-bool ReadLittleEndians(Reader& src, absl::Span<type_identity_t<T>> dest);
+bool ReadLittleEndians(Reader& src, absl::Span<absl::type_identity_t<T>> dest);
 template <typename T>
-bool ReadBigEndians(Reader& src, absl::Span<type_identity_t<T>> dest);
+bool ReadBigEndians(Reader& src, absl::Span<absl::type_identity_t<T>> dest);
 
 // Implementation details follow.
 
@@ -297,7 +298,7 @@ inline double ReadBigEndian<double>(const char* src) {
 
 template <typename T>
 inline void ReadLittleEndians(const char* src,
-                              absl::Span<type_identity_t<T>> dest) {
+                              absl::Span<absl::type_identity_t<T>> dest) {
 #if ABSL_IS_LITTLE_ENDIAN
   riegeli::null_safe_memcpy(dest.data(), src, dest.size() * sizeof(T));
 #else
@@ -322,7 +323,7 @@ inline void ReadLittleEndians<int8_t>(const char* src,
 
 template <typename T>
 inline void ReadBigEndians(const char* src,
-                           absl::Span<type_identity_t<T>> dest) {
+                           absl::Span<absl::type_identity_t<T>> dest) {
 #if ABSL_IS_BIG_ENDIAN
   riegeli::null_safe_memcpy(dest.data(), src, dest.size() * sizeof(T));
 #else
@@ -348,7 +349,7 @@ inline void ReadBigEndians<int8_t>(const char* src, absl::Span<int8_t> dest) {
 }
 
 template <typename T>
-inline bool ReadLittleEndian(Reader& src, type_identity_t<T>& dest) {
+inline bool ReadLittleEndian(Reader& src, absl::type_identity_t<T>& dest) {
   if (ABSL_PREDICT_FALSE(!src.Pull(sizeof(T)))) return false;
   dest = ReadLittleEndian<T>(src.cursor());
   src.move_cursor(sizeof(T));
@@ -369,7 +370,7 @@ inline bool ReadLittleEndian<int8_t>(Reader& src, int8_t& dest) {
 }
 
 template <typename T>
-inline bool ReadBigEndian(Reader& src, type_identity_t<T>& dest) {
+inline bool ReadBigEndian(Reader& src, absl::type_identity_t<T>& dest) {
   if (ABSL_PREDICT_FALSE(!src.Pull(sizeof(T)))) return false;
   dest = ReadBigEndian<T>(src.cursor());
   src.move_cursor(sizeof(T));
@@ -391,7 +392,7 @@ inline bool ReadBigEndian<int8_t>(Reader& src, int8_t& dest) {
 
 template <typename T>
 inline bool ReadLittleEndians(Reader& src,
-                              absl::Span<type_identity_t<T>> dest) {
+                              absl::Span<absl::type_identity_t<T>> dest) {
 #if ABSL_IS_LITTLE_ENDIAN
   return src.Read(dest.size() * sizeof(T),
                   reinterpret_cast<char*>(dest.data()));
@@ -414,7 +415,8 @@ inline bool ReadLittleEndians<int8_t>(Reader& src, absl::Span<int8_t> dest) {
 }
 
 template <typename T>
-inline bool ReadBigEndians(Reader& src, absl::Span<type_identity_t<T>> dest) {
+inline bool ReadBigEndians(Reader& src,
+                           absl::Span<absl::type_identity_t<T>> dest) {
 #if ABSL_IS_BIG_ENDIAN
   return src.Read(dest.size() * sizeof(T),
                   reinterpret_cast<char*>(dest.data()));

@@ -7,8 +7,7 @@ package(
 
 licenses(["notice"])
 
-# TODO: Migrate type_identity to absl::type_identity; migrate other
-# C++20 backports when C++20 can be assumed.
+# TODO: Migrate C++20 backports when C++20 can be assumed.
 cc_library(
     name = "type_traits",
     hdrs = ["type_traits.h"],
@@ -20,13 +19,14 @@ cc_library(
     ],
 )
 
-# TODO: Move RIEGELI_IS_CONSTANT to port.h.
 cc_library(
     name = "constexpr",
-    srcs = ["port.h"],
     hdrs = ["constexpr.h"],
     visibility = ["//riegeli:__subpackages__"],
-    deps = ["@com_google_absl//absl/base:nullability"],
+    deps = [
+        "@com_google_absl//absl/base:config",
+        "@com_google_absl//absl/base:nullability",
+    ],
 )
 
 cc_library(
@@ -60,9 +60,9 @@ cc_library(
     hdrs = ["iterable.h"],
     visibility = ["//riegeli:__subpackages__"],
     deps = [
-        ":type_traits",
         "@com_google_absl//absl/base:core_headers",
         "@com_google_absl//absl/base:nullability",
+        "@com_google_absl//absl/meta:type_traits",
     ],
 )
 

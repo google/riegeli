@@ -31,17 +31,6 @@ ABSL_POINTERS_DEFAULT_NONNULL
 
 namespace riegeli {
 
-// `type_identity<T>::type` and `type_identity_t<T>` are `T`, but do not deduce
-// the `T` in templates.
-
-template <typename T>
-struct type_identity {
-  using type = T;
-};
-
-template <typename T>
-using type_identity_t = typename type_identity<T>::type;
-
 // `unwrap_reference<T>::type` and `unwrap_reference_t<T>` changes
 // `std::reference_wrapper<U>` to `U&`, leaving other types unchanged.
 //
@@ -55,10 +44,14 @@ using std::unwrap_reference_t;
 #else
 
 template <typename T>
-struct unwrap_reference : type_identity<T> {};
+struct unwrap_reference {
+  using type = T;
+};
 
 template <typename T>
-struct unwrap_reference<std::reference_wrapper<T>> : type_identity<T&> {};
+struct unwrap_reference<std::reference_wrapper<T>> {
+  using type = T&;
+};
 
 template <typename T>
 using unwrap_reference_t = typename unwrap_reference<T>::type;

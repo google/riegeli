@@ -23,7 +23,7 @@
 
 #include "absl/base/attributes.h"
 #include "absl/base/nullability.h"
-#include "riegeli/base/type_traits.h"
+#include "absl/meta/type_traits.h"
 
 ABSL_POINTERS_DEFAULT_NONNULL
 
@@ -52,7 +52,7 @@ struct IteratorType {};
 
 template <typename Iterable>
 struct IteratorType<Iterable, std::enable_if_t<IsIterable<Iterable>::value>>
-    : type_identity<decltype(begin(std::declval<Iterable&>()))> {};
+    : absl::type_identity<decltype(begin(std::declval<Iterable&>()))> {};
 
 template <typename Iterable, bool move = false, typename Enable = void>
 struct ElementTypeInternal {};
@@ -60,12 +60,12 @@ struct ElementTypeInternal {};
 template <typename Iterable>
 struct ElementTypeInternal<Iterable, false,
                            std::enable_if_t<IsIterable<Iterable>::value>>
-    : type_identity<decltype(*begin(std::declval<Iterable&>()))> {};
+    : absl::type_identity<decltype(*begin(std::declval<Iterable&>()))> {};
 
 template <typename Iterable>
 struct ElementTypeInternal<Iterable, true,
                            std::enable_if_t<IsIterable<Iterable>::value>>
-    : type_identity<decltype(*std::make_move_iterator(
+    : absl::type_identity<decltype(*std::make_move_iterator(
           begin(std::declval<Iterable&>())))> {};
 
 template <typename Iterable, typename Enable = void>
@@ -226,15 +226,15 @@ namespace iterable_internal {
 
 template <typename Iterator, typename Enable = void>
 struct IteratorConcept
-    : type_identity<
+    : absl::type_identity<
           typename std::iterator_traits<Iterator>::iterator_category> {};
 
 template <typename Iterator>
 struct IteratorConcept<
     Iterator,
     std::void_t<typename std::iterator_traits<Iterator>::iterator_concept>>
-    : type_identity<typename std::iterator_traits<Iterator>::iterator_concept> {
-};
+    : absl::type_identity<
+          typename std::iterator_traits<Iterator>::iterator_concept> {};
 
 }  // namespace iterable_internal
 

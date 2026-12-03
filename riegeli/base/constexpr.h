@@ -15,21 +15,17 @@
 #ifndef RIEGELI_BASE_CONSTEXPR_H_
 #define RIEGELI_BASE_CONSTEXPR_H_
 
+#include "absl/base/config.h"
 #include "absl/base/nullability.h"
-#include "riegeli/base/port.h"
 
 ABSL_POINTERS_DEFAULT_NONNULL
 
-namespace riegeli {
-
 // Returns `true` if the value of the expression is known at compile time.
-#if RIEGELI_INTERNAL_HAS_BUILTIN(__builtin_constant_p) || \
-    RIEGELI_INTERNAL_IS_GCC_VERSION(3, 1)
+#if ABSL_HAVE_BUILTIN(__builtin_constant_p) || \
+    (defined(__GNUC__) && !defined(__clang__))
 #define RIEGELI_IS_CONSTANT(expr) __builtin_constant_p(expr)
 #else
 #define RIEGELI_IS_CONSTANT(expr) false
 #endif
-
-}  // namespace riegeli
 
 #endif  // RIEGELI_BASE_CONSTEXPR_H_
