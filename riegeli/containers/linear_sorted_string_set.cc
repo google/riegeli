@@ -40,8 +40,8 @@
 #include "riegeli/base/compact_string.h"
 #include "riegeli/base/compare.h"
 #include "riegeli/base/stream_utils.h"
-#include "riegeli/bytes/compact_string_writer.h"
 #include "riegeli/bytes/reader.h"
+#include "riegeli/bytes/string_writer.h"
 #include "riegeli/bytes/writer.h"
 #include "riegeli/endian/endian_reading.h"
 #include "riegeli/varint/varint_reading.h"
@@ -713,14 +713,13 @@ StrongOrdering LinearSortedStringSet::SplitElement::Compare(
 LinearSortedStringSet::Builder::Builder() = default;
 
 LinearSortedStringSet::Builder::Builder(Builder&& that) noexcept
-    : writer_(
-          std::exchange(that.writer_, CompactStringWriter<CompactString>())),
+    : writer_(std::exchange(that.writer_, StringWriter<std::string>())),
       size_(std::exchange(that.size_, 0)),
       last_(std::exchange(that.last_, std::string())) {}
 
 LinearSortedStringSet::Builder& LinearSortedStringSet::Builder::operator=(
     Builder&& that) noexcept {
-  writer_ = std::exchange(that.writer_, CompactStringWriter<CompactString>());
+  writer_ = std::exchange(that.writer_, StringWriter<std::string>());
   size_ = std::exchange(that.size_, 0);
   last_ = std::exchange(that.last_, std::string());
   return *this;
@@ -826,10 +825,9 @@ LinearSortedStringSet LinearSortedStringSet::Builder::Build() {
       << "Failed precondition of LinearSortedStringSet::Builder::Build(): "
          "set already built or moved from";
   const bool close_ok = writer_.Close();
-  ABSL_DCHECK(close_ok) << "CompactStringWriter has no reason to fail: "
+  ABSL_DCHECK(close_ok) << "StringWriter has no reason to fail: "
                         << writer_.status();
-  writer_.dest().shrink_to_fit();
-  LinearSortedStringSet set(std::move(writer_.dest()));
+  LinearSortedStringSet set(CompactString(writer_.dest()));
   writer_.Reset();
   size_ = 0;
   last_.clear();
