@@ -197,7 +197,7 @@ class FdMMapReaderBase : public ChainReader<Chain> {
   void Done() override;
   absl::Status AnnotateStatusImpl(absl::Status status) override;
 #ifndef _WIN32
-  void SetReadAllHintImpl(bool read_all_hint) override;
+  void HintReadAllImpl() override;
 #endif
   bool SyncImpl(SyncType sync_type) override;
   std::unique_ptr<Reader> NewReaderImpl(Position initial_pos) override;

@@ -19,7 +19,6 @@
 #include <stdint.h>
 
 #include <limits>
-#include <optional>
 #include <type_traits>
 #include <utility>
 
@@ -111,7 +110,7 @@ class SnappyWriterBase : public Writer {
   void Done() override;
   ABSL_ATTRIBUTE_COLD absl::Status AnnotateStatusImpl(
       absl::Status status) override;
-  void SetWriteSizeHintImpl(std::optional<Position> write_size_hint) override;
+  void HintWriteLengthImpl(Position hinted_length) override;
   bool PushSlow(size_t min_length, size_t recommended_length) override;
   using Writer::WriteSlow;
   bool WriteSlow(ExternalRef src) override;
@@ -368,7 +367,7 @@ inline absl::Status SnappyCompress(Src&& src, Dest&& dest,
                                    SnappyCompressOptions options) {
   DependencyRef<Reader*, Src> src_dep(std::forward<Src>(src));
   DependencyRef<Writer*, Dest> dest_dep(std::forward<Dest>(dest));
-  if (src_dep.IsOwning()) src_dep->SetReadAllHint(true);
+  if (src_dep.IsOwning()) src_dep->HintReadAll();
   absl::Status status =
       snappy_internal::SnappyCompressImpl(*src_dep, *dest_dep, options);
   if (dest_dep.IsOwning()) {

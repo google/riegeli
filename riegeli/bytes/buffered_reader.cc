@@ -61,9 +61,7 @@ inline void BufferedReader::SyncBuffer() {
   buffer_.Clear();
 }
 
-void BufferedReader::SetReadAllHintImpl(bool read_all_hint) {
-  buffer_sizer_.set_read_all_hint(read_all_hint);
-}
+void BufferedReader::HintReadAllImpl() { buffer_sizer_.set_hinted_read_all(); }
 
 void BufferedReader::ExactSizeReached() {}
 
