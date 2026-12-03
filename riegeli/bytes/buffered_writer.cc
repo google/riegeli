@@ -70,9 +70,8 @@ inline bool BufferedWriter::SyncBuffer() {
   return true;
 }
 
-void BufferedWriter::SetWriteSizeHintImpl(
-    std::optional<Position> write_size_hint) {
-  buffer_sizer_.set_write_size_hint(pos(), write_size_hint);
+void BufferedWriter::HintWriteLengthImpl(Position hinted_length) {
+  buffer_sizer_.set_hinted_length(pos(), hinted_length);
 }
 
 bool BufferedWriter::PushSlow(size_t min_length, size_t recommended_length) {

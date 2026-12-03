@@ -128,7 +128,7 @@ class FileReaderBase : public Reader {
   }
 
   bool ToleratesReadingAhead() override {
-    return buffer_sizer_.read_all_hint() ||
+    return buffer_sizer_.hinted_read_all() ||
            FileReaderBase::SupportsRandomAccess();
   }
   bool SupportsRandomAccess() override { return file_system_ != nullptr; }
@@ -158,7 +158,7 @@ class FileReaderBase : public Reader {
 
   void Done() override;
   absl::Status AnnotateStatusImpl(absl::Status status) override;
-  void SetReadAllHintImpl(bool read_all_hint) override;
+  void HintReadAllImpl() override;
   bool PullSlow(size_t min_length, size_t recommended_length) override;
   using Reader::ReadSlow;
   bool ReadSlow(size_t length, char* dest) override;

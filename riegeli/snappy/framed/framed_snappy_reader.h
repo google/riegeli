@@ -137,7 +137,7 @@ class FramedSnappyReader : public FramedSnappyReaderBase {
 
  protected:
   void Done() override;
-  void SetReadAllHintImpl(bool read_all_hint) override;
+  void HintReadAllImpl() override;
   void VerifyEndImpl() override;
 
  private:
@@ -255,8 +255,8 @@ void FramedSnappyReader<Src>::Done() {
 }
 
 template <typename Src>
-void FramedSnappyReader<Src>::SetReadAllHintImpl(bool read_all_hint) {
-  if (src_.IsOwning()) src_->SetReadAllHint(read_all_hint);
+void FramedSnappyReader<Src>::HintReadAllImpl() {
+  if (src_.IsOwning() && ABSL_PREDICT_TRUE(ok())) src_->HintReadAll();
 }
 
 template <typename Src>

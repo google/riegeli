@@ -208,7 +208,7 @@ template <
 inline absl::Status ParseMessage(Src&& src, google::protobuf::MessageLite& dest,
                                  ParseMessageOptions options) {
   DependencyRef<Reader*, Src> src_dep(std::forward<Src>(src));
-  if (src_dep.IsOwning()) src_dep->SetReadAllHint(true);
+  if (src_dep.IsOwning()) src_dep->HintReadAll();
   absl::Status status =
       parse_message_internal::ParseMessageImpl(*src_dep, dest, options);
   if (src_dep.IsOwning()) {
