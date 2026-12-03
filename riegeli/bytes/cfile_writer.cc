@@ -253,7 +253,7 @@ inline absl::Status CFileWriterBase::SizeStatus() {
     return status();
   }
   if (ABSL_PREDICT_FALSE(cfile_internal::FSeek(
-                             dest, IntCast<cfile_internal::Offset>(limit_pos()),
+                             dest, IntCast<cfile_internal::Offset>(start_pos()),
                              SEEK_SET) != 0)) {
     FailOperation(cfile_internal::kFSeekFunctionName);
     return status();
