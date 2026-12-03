@@ -86,9 +86,10 @@ LinearSortedStringSet ChunkedSortedStringSet::TheChunk() && {
   ABSL_DCHECK(has_single_chunk())
       << "Failed precondition of ChunkedSortedStringSet::TheChunk(): "
          "set has more than one chunk";
-  if (chunks_.empty()) return LinearSortedStringSet();
-  LinearSortedStringSet chunk = std::move(chunks_.front().set);
-  chunks_.clear();
+  LinearSortedStringSet chunk;
+  if (!chunks_.empty()) chunk = std::move(chunks_.front().set);
+  // Use `swap()` to release any old heap allocation in `chunks_`.
+  Chunks().swap(chunks_);
   return chunk;
 }
 
@@ -203,7 +204,8 @@ absl::Status ChunkedSortedStringSet::DecodeImpl(Reader& src,
     }
     chunk.cumulative_end_index = decode_state.cumulative_size;
   }
-  chunks_ = std::move(chunks);
+  // Use `swap()` to release any old heap allocation in `chunks_`.
+  chunks.swap(chunks_);
   return absl::OkStatus();
 }
 
@@ -332,6 +334,7 @@ absl::StatusOr<bool> ChunkedSortedStringSet::Builder::InsertNextImpl(
 
 ChunkedSortedStringSet ChunkedSortedStringSet::Builder::Build() {
   if (!current_builder_.empty()) AddChunk();
+  chunks_.shrink_to_fit();
   ChunkedSortedStringSet set(std::exchange(chunks_, Chunks()));
   ABSL_DCHECK(empty())
       << "Failed postcondition of ChunkedSortedStringSet::Builder::Build(): "

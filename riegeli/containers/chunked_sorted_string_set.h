@@ -229,12 +229,11 @@ class ChunkedSortedStringSet : public WithCompare<ChunkedSortedStringSet> {
   explicit ChunkedSortedStringSet(LinearSortedStringSet&& src);
 
   ChunkedSortedStringSet(const ChunkedSortedStringSet& that) = default;
-  ChunkedSortedStringSet& operator=(const ChunkedSortedStringSet& that) =
-      default;
+  ChunkedSortedStringSet& operator=(const ChunkedSortedStringSet& that);
 
-  ChunkedSortedStringSet(ChunkedSortedStringSet&& that) noexcept = default;
-  ChunkedSortedStringSet& operator=(ChunkedSortedStringSet&& that) noexcept =
-      default;
+  // The source `ChunkedSortedStringSet` is left empty.
+  ChunkedSortedStringSet(ChunkedSortedStringSet&& that) noexcept;
+  ChunkedSortedStringSet& operator=(ChunkedSortedStringSet&& that) noexcept;
 
   // Iteration over the set.
   iterator begin() const ABSL_ATTRIBUTE_LIFETIME_BOUND;
@@ -697,6 +696,24 @@ inline ChunkedSortedStringSet ChunkedSortedStringSet::FromUnsorted(
     builder.InsertNext(*MaybeMakeMoveIterator<Src>(iter));
   }
   return builder.Build();
+}
+
+inline ChunkedSortedStringSet& ChunkedSortedStringSet::operator=(
+    const ChunkedSortedStringSet& that) {
+  // Use `swap()` to release any old heap allocation in `chunks_`.
+  Chunks(that.chunks_).swap(chunks_);
+  return *this;
+}
+
+inline ChunkedSortedStringSet::ChunkedSortedStringSet(
+    ChunkedSortedStringSet&& that) noexcept
+    : chunks_(std::exchange(that.chunks_, Chunks())) {}
+
+inline ChunkedSortedStringSet& ChunkedSortedStringSet::operator=(
+    ChunkedSortedStringSet&& that) noexcept {
+  // Use `swap()` to release any old heap allocation in `chunks_`.
+  std::exchange(that.chunks_, Chunks()).swap(chunks_);
+  return *this;
 }
 
 inline ChunkedSortedStringSet::iterator ChunkedSortedStringSet::begin() const

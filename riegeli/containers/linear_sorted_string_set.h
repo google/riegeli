@@ -178,6 +178,7 @@ class LinearSortedStringSet : public WithCompare<LinearSortedStringSet> {
   LinearSortedStringSet(const LinearSortedStringSet& that) = default;
   LinearSortedStringSet& operator=(const LinearSortedStringSet& that) = default;
 
+  // The source `LinearSortedStringSet` is left empty.
   LinearSortedStringSet(LinearSortedStringSet&& that) noexcept = default;
   LinearSortedStringSet& operator=(LinearSortedStringSet&& that) noexcept =
       default;
