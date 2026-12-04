@@ -150,7 +150,7 @@ class CordWriterBase : public Writer {
   void Initialize(absl::Cord* dest, bool append);
 
   void Done() override;
-  void SetWriteSizeHintImpl(std::optional<Position> write_size_hint) override;
+  void HintWriteLengthImpl(Position hinted_length) override;
   bool PushSlow(size_t min_length, size_t recommended_length) override;
   using Writer::WriteSlow;
   bool WriteSlow(ExternalRef src) override;
@@ -201,7 +201,7 @@ class CordWriterBase : public Writer {
   // the whole `*tail_`.
   void ShrinkTail(size_t length);
 
-  std::optional<Position> size_hint_;
+  std::optional<Position> hinted_size_;
   // Use `uint32_t` instead of `size_t` to reduce the object size.
   uint32_t min_block_size_ = uint32_t{kDefaultMinBlockSize};
   uint32_t max_block_size_ =
@@ -326,7 +326,7 @@ inline CordWriterBase::CordWriterBase(Options options)
 
 inline CordWriterBase::CordWriterBase(CordWriterBase&& that) noexcept
     : Writer(static_cast<Writer&&>(that)),
-      size_hint_(that.size_hint_),
+      hinted_size_(that.hinted_size_),
       min_block_size_(that.min_block_size_),
       max_block_size_(that.max_block_size_),
       buffer_(std::move(that.buffer_)),
@@ -338,7 +338,7 @@ inline CordWriterBase::CordWriterBase(CordWriterBase&& that) noexcept
 inline CordWriterBase& CordWriterBase::operator=(
     CordWriterBase&& that) noexcept {
   Writer::operator=(static_cast<Writer&&>(that));
-  size_hint_ = that.size_hint_;
+  hinted_size_ = that.hinted_size_;
   min_block_size_ = that.min_block_size_;
   max_block_size_ = that.max_block_size_;
   buffer_ = std::move(that.buffer_);
@@ -350,7 +350,7 @@ inline CordWriterBase& CordWriterBase::operator=(
 
 inline void CordWriterBase::Reset(Closed) {
   Writer::Reset(kClosed);
-  size_hint_ = std::nullopt;
+  hinted_size_ = std::nullopt;
   min_block_size_ = uint32_t{kDefaultMinBlockSize};
   max_block_size_ =
       uint32_t{absl::CordBuffer::MaximumPayload(kDefaultMaxBlockSize)};
@@ -362,7 +362,7 @@ inline void CordWriterBase::Reset(Closed) {
 
 inline void CordWriterBase::Reset(Options options) {
   Writer::Reset();
-  size_hint_ = std::nullopt;
+  hinted_size_ = std::nullopt;
   min_block_size_ = IntCast<uint32_t>(options.min_block_size());
   max_block_size_ = IntCast<uint32_t>(options.max_block_size());
   if (tail_ != nullptr) tail_->Clear();

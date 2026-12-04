@@ -186,7 +186,8 @@ class PrefixLimitingBackwardWriter : public PrefixLimitingBackwardWriterBase {
 
  protected:
   void Done() override;
-  void SetWriteSizeHintImpl(std::optional<Position> write_size_hint) override;
+  void PledgeWriteLengthImpl(Position pledged_length) override;
+  void HintWriteLengthImpl(Position hinted_length) override;
   bool FlushImpl(FlushType flush_type) override;
 
  private:
@@ -250,14 +251,16 @@ inline void PrefixLimitingBackwardWriterBase::SyncBuffer(BackwardWriter& dest) {
 }
 
 inline void PrefixLimitingBackwardWriterBase::MakeBuffer(BackwardWriter& dest) {
+  set_buffer(dest.limit(), dest.available());
+  if (ABSL_PREDICT_FALSE(!dest.ok())) {
+    set_start_pos(SaturatingSub(dest.pos(), base_pos_));
+    FailWithoutAnnotation(AnnotateOverDest(dest.status()));
+    return;
+  }
   ABSL_DCHECK_GE(dest.pos(), base_pos_)
       << "PrefixLimitingBackwardWriter destination "
          "changed position unexpectedly";
-  set_buffer(dest.limit(), dest.available());
   set_start_pos(dest.pos() - base_pos_);
-  if (ABSL_PREDICT_FALSE(!dest.ok())) {
-    FailWithoutAnnotation(AnnotateOverDest(dest.status()));
-  }
 }
 
 template <typename Dest>
@@ -313,14 +316,23 @@ void PrefixLimitingBackwardWriter<Dest>::Done() {
 }
 
 template <typename Dest>
-void PrefixLimitingBackwardWriter<Dest>::SetWriteSizeHintImpl(
-    std::optional<Position> write_size_hint) {
+void PrefixLimitingBackwardWriter<Dest>::PledgeWriteLengthImpl(
+    Position pledged_length) {
   if (dest_.IsOwning()) {
+    if (ABSL_PREDICT_FALSE(!ok())) return;
     SyncBuffer(*dest_);
-    dest_->SetWriteSizeHint(
-        write_size_hint == std::nullopt
-            ? std::nullopt
-            : std::make_optional(SaturatingAdd(base_pos(), *write_size_hint)));
+    dest_->PledgeWriteLength(pledged_length);
+    MakeBuffer(*dest_);
+  }
+}
+
+template <typename Dest>
+void PrefixLimitingBackwardWriter<Dest>::HintWriteLengthImpl(
+    Position hinted_length) {
+  if (dest_.IsOwning()) {
+    if (ABSL_PREDICT_FALSE(!ok())) return;
+    SyncBuffer(*dest_);
+    dest_->HintWriteLength(hinted_length);
     MakeBuffer(*dest_);
   }
 }

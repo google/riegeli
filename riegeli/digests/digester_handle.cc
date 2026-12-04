@@ -36,8 +36,11 @@ void DigesterBaseHandle::FailedDigestMethodDefault() {
          "DigesterHandle with a non-void DigesterHandle::DigestType";
 }
 
-void DigesterBaseHandle::SetWriteSizeHintMethodDefault(
-    TypeErasedRef /*target*/, std::optional<Position> /*write_size_hint*/) {}
+void DigesterBaseHandle::PledgeWriteLengthMethodDefault(
+    TypeErasedRef /*target*/, Position /*pledged_length*/) {}
+
+void DigesterBaseHandle::HintWriteLengthMethodDefault(
+    TypeErasedRef /*target*/, Position /*hinted_length*/) {}
 
 bool DigesterBaseHandle::WriteMethodDefault(TypeErasedRef /*target*/,
                                             absl::string_view /*src*/) {

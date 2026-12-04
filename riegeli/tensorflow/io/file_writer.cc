@@ -19,7 +19,6 @@
 
 #include <limits>
 #include <memory>
-#include <optional>
 #include <string>
 #include <utility>
 
@@ -144,9 +143,8 @@ inline bool FileWriterBase::SyncBuffer() {
   return WriteInternal(data);
 }
 
-void FileWriterBase::SetWriteSizeHintImpl(
-    std::optional<Position> write_size_hint) {
-  buffer_sizer_.set_write_size_hint(pos(), write_size_hint);
+void FileWriterBase::HintWriteLengthImpl(Position hinted_length) {
+  buffer_sizer_.set_hinted_length(pos(), hinted_length);
 }
 
 bool FileWriterBase::PushSlow(size_t min_length, size_t recommended_length) {

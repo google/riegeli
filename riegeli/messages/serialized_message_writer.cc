@@ -58,7 +58,7 @@ absl::Status SerializedMessageWriter::WriteStringFailed(Reader& src,
 
 absl::Status SerializedMessageWriter::WriteString(int field_number,
                                                   AnyRef<Reader*> src) {
-  if (src.IsOwning()) src->SetReadAllHint(true);
+  if (src.IsOwning()) src->HintReadAll();
   if (src->SupportsSize()) {
     const std::optional<Position> size = src->Size();
     if (ABSL_PREDICT_FALSE(size == std::nullopt)) return src->status();

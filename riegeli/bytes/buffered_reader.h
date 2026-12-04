@@ -44,7 +44,7 @@ class BufferedReader : public Reader {
   // Derived classes which override `ToleratesReadingAhead()` further should
   // return `true` when `BufferedReader::ToleratesReadingAhead()`, and possibly
   // also in some other cases.
-  bool ToleratesReadingAhead() override { return read_all_hint(); }
+  bool ToleratesReadingAhead() override { return hinted_read_all(); }
 
   bool SupportsSize() override { return exact_size() != std::nullopt; }
 
@@ -72,19 +72,19 @@ class BufferedReader : public Reader {
     return buffer_sizer_.buffer_options();
   }
 
-  // Storage for the hint set by `Reader::SetReadAllHint()`.
+  // Storage for the hint set by `Reader::HintReadAll()`.
   //
-  // If `true` and `exact_size()` is not `absl::nullptr`, this causes larger
+  // If `true` and `exact_size()` is not `std::nullopt`, this causes larger
   // buffer sizes to be used before reaching `*exact_size()`.
-  bool read_all_hint() const { return buffer_sizer_.read_all_hint(); }
+  bool hinted_read_all() const { return buffer_sizer_.hinted_read_all(); }
 
   // Storage for an exact size of the source, as discovered by the `Reader`
   // itself.
   //
-  // If not `absl::nullptr` and `read_all_hint()` is `true`, this causes larger
+  // If not `std::nullopt` and `hinted_read_all()` is `true`, this causes larger
   // buffer sizes to be used before reaching `*exact_size()`.
   //
-  // Also, if not `absl::nullptr`, this causes a smaller buffer size to be used
+  // Also, if not `std::nullopt`, this causes a smaller buffer size to be used
   // when reaching `*exact_size()`.
   void set_exact_size(std::optional<Position> exact_size) {
     buffer_sizer_.set_exact_size(exact_size);
@@ -155,7 +155,7 @@ class BufferedReader : public Reader {
   //   `start_to_limit() == 0`
   virtual bool SeekBehindBuffer(Position new_pos);
 
-  void SetReadAllHintImpl(bool read_all_hint) override;
+  void HintReadAllImpl() override;
   bool PullSlow(size_t min_length, size_t recommended_length) override;
   using Reader::ReadSlow;
   bool ReadSlow(size_t length, char* dest) override;

@@ -164,7 +164,7 @@ namespace serialize_message_internal {
 
 absl::Status SerializeMessageImpl(const google::protobuf::MessageLite& src,
                                   Writer& dest, SerializeMessageOptions options,
-                                  bool set_write_hint) {
+                                  bool hint_write_length) {
   ABSL_DCHECK(options.partial() || src.IsInitialized())
       << "Failed to serialize message of type " << src.GetTypeName()
       << " because it is missing required fields: "
@@ -174,14 +174,14 @@ absl::Status SerializeMessageImpl(const google::protobuf::MessageLite& src,
                          uint32_t{std::numeric_limits<int32_t>::max()})) {
     return FailSizeOverflow(src, dest, size);
   }
-  if (set_write_hint) dest.SetWriteSizeHint(size);
+  if (hint_write_length) dest.HintWriteLength(size);
   return SerializeMessageHavingSize(src, dest, options.deterministic(), size);
 }
 
 absl::Status SerializeMessageImpl(const google::protobuf::MessageLite& src,
                                   BackwardWriter& dest,
                                   SerializeMessageOptions options,
-                                  bool set_write_hint) {
+                                  bool hint_write_length) {
   ABSL_DCHECK(options.partial() || src.IsInitialized())
       << "Failed to serialize message of type " << src.GetTypeName()
       << " because it is missing required fields: "
@@ -191,7 +191,7 @@ absl::Status SerializeMessageImpl(const google::protobuf::MessageLite& src,
                          uint32_t{std::numeric_limits<int32_t>::max()})) {
     return FailSizeOverflow(src, dest, size);
   }
-  if (set_write_hint) dest.SetWriteSizeHint(size);
+  if (hint_write_length) dest.HintWriteLength(size);
   return SerializeMessageHavingSize(src, dest, options.deterministic(), size);
 }
 
@@ -336,7 +336,7 @@ absl::Status SerializeMessage(const google::protobuf::MessageLite& src,
     return absl::OkStatus();
   }
   riegeli::ChainWriter writer(&dest);
-  writer.SetWriteSizeHint(size);
+  writer.HintWriteLength(size);
   const absl::Status status =
       SerializeMessageUsingStream(src, writer, options.deterministic(), size);
   const bool close_ok = writer.Close();
@@ -386,7 +386,7 @@ absl::Status SerializeMessage(const google::protobuf::MessageLite& src,
     return absl::OkStatus();
   }
   riegeli::CordWriter writer(&dest);
-  writer.SetWriteSizeHint(size);
+  writer.HintWriteLength(size);
   const absl::Status status =
       SerializeMessageUsingStream(src, writer, options.deterministic(), size);
   const bool close_ok = writer.Close();

@@ -127,9 +127,7 @@ inline void FileReaderBase::SyncBuffer() {
   set_buffer();
 }
 
-void FileReaderBase::SetReadAllHintImpl(bool read_all_hint) {
-  buffer_sizer_.set_read_all_hint(read_all_hint);
-}
+void FileReaderBase::HintReadAllImpl() { buffer_sizer_.set_hinted_read_all(); }
 
 bool FileReaderBase::PullSlow(size_t min_length, size_t recommended_length) {
   ABSL_DCHECK_LT(available(), min_length)

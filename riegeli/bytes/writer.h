@@ -102,22 +102,53 @@ class Writer : public Object {
   // The implementation in this class adds an assertion.
   bool Close();
 
-  // If `write_size_hint` is not `std::nullopt`, hints that this amount of data
-  // will be written sequentially from the current position, then `Close()` will
-  // be called.
+  // Pledges that `pledged_length` bytes will be written sequentially from the
+  // current position, then `Close()` will be called. Calling `Close()` itself
+  // is not pledged: the `Writer` may be destroyed before completing the pledge.
+  //
+  // This may improve performance, memory usage, and compression density:
+  //  * Larger buffer sizes may be used before reaching the pledged length, and
+  //    a smaller buffer size may be used when reaching the pledged length.
+  //  * The size may be stored in a compressed stream header.
+  //  * This pledge may be propagated to owned destinations.
+  //  * Other consequences are possible.
+  //
+  // This implies `HintWriteLength(pledged_length)`, so there is no need to also
+  // call `HintWriteLength()`.
+  //
+  // This is advisory: a `Writer` may treat `PledgeWriteLength(pledged_length)`
+  // equivalently to `HintWriteLength(pledged_length)`, or it may rely on the
+  // pledge and fail if it is violated:
+  //  * Writing past `pos() + pledged_length` may fail.
+  //  * Calling `Close()` before reaching `pos() + pledged_length` may fail.
+  //  * Calling `Seek()` to a different position or `Truncate()` may fail, or
+  //    cause later operations or `Close()` to fail.
+  //  * Calling `PledgeWriteLength()` again is valid only if
+  //    `pos() + pledged_length` agrees with the end position from the previous
+  //    call; otherwise it may fail.
+  //
+  // If a `Writer` tracks the pledged length, calling `HintWriteLength()`
+  // afterwards does not cancel or override it.
+  //
+  // `PledgeWriteLength()` is usually called from the same abstraction layer
+  // which later calls `Close()`.
+  void PledgeWriteLength(Position pledged_length);
+
+  // Hints that `hinted_length` bytes will be written sequentially from the
+  // current position, then `Close()` will be called.
   //
   // This may improve performance and memory usage:
-  //  * Larger buffer sizes may be used before reaching the size hint, and
-  //    a smaller buffer size may be used when reaching the size hint.
+  //  * Larger buffer sizes may be used before reaching the length hint, and
+  //    a smaller buffer size may be used when reaching the length hint.
   //  * This hint may be propagated to owned destinations.
   //  * Other consequences are possible.
   //
   // If the hint turns out to not match reality, nothing breaks. It is better if
-  // `write_size_hint` is slightly too large than slightly too small.
+  // `hinted_length` is slightly too large than slightly too small.
   //
-  // `SetWriteSizeHint()` is usually be called from the same abstraction layer
-  // which later calls `Close()`.
-  void SetWriteSizeHint(std::optional<Position> write_size_hint);
+  // `HintWriteLength()` is usually called from the same abstraction layer which
+  // later calls `Close()`.
+  void HintWriteLength(Position hinted_length);
 
   // Ensures that enough space is available in the buffer: if less than
   // `min_length` of space is available, pushes previously written data to the
@@ -431,9 +462,15 @@ class Writer : public Object {
   // size or if `start_pos()` would overflow.
   ABSL_ATTRIBUTE_COLD bool FailOverflow();
 
-  // Implementation of `SetWriteSizeHint()`.
-  virtual void SetWriteSizeHintImpl(
-      std::optional<Position> /*write_size_hint*/) {}
+  // Implementation of `PledgeWriteLength()`.
+  //
+  // By default delegates to `HintWriteLengthImpl(pledged_length)`.
+  virtual void PledgeWriteLengthImpl(Position pledged_length) {
+    HintWriteLengthImpl(pledged_length);
+  }
+
+  // Implementation of `HintWriteLength()`.
+  virtual void HintWriteLengthImpl([[maybe_unused]] Position hinted_length) {}
 
   // Implementation of the slow part of `Push()`.
   //
@@ -615,9 +652,14 @@ inline void Writer::Done() {
   set_buffer();
 }
 
-inline void Writer::SetWriteSizeHint(std::optional<Position> write_size_hint) {
+inline void Writer::PledgeWriteLength(Position pledged_length) {
   AssertInitialized(start(), start_to_cursor());
-  SetWriteSizeHintImpl(write_size_hint);
+  PledgeWriteLengthImpl(pledged_length);
+}
+
+inline void Writer::HintWriteLength(Position hinted_length) {
+  AssertInitialized(start(), start_to_cursor());
+  HintWriteLengthImpl(hinted_length);
 }
 
 inline bool Writer::Push(size_t min_length, size_t recommended_length) {
