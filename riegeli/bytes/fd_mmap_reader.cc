@@ -142,12 +142,10 @@ struct HavePosixFadvise<
     : std::true_type {};
 
 template <typename DependentInt>
-inline void FdSetReadAllHint([[maybe_unused]] DependentInt src,
-                             [[maybe_unused]] bool read_all_hint) {
+inline void FdHintReadAll([[maybe_unused]] DependentInt src) {
   if constexpr (HavePosixFadvise<DependentInt>::value) {
 #ifdef POSIX_FADV_SEQUENTIAL
-    posix_fadvise(src, 0, 0,
-                  read_all_hint ? POSIX_FADV_SEQUENTIAL : POSIX_FADV_NORMAL);
+    posix_fadvise(src, 0, 0, POSIX_FADV_SEQUENTIAL);
 #endif
   }
 }
@@ -328,11 +326,11 @@ absl::Status FdMMapReaderBase::AnnotateStatusImpl(absl::Status status) {
 
 #ifndef _WIN32
 
-void FdMMapReaderBase::SetReadAllHintImpl(bool read_all_hint) {
-  ChainReader::SetReadAllHintImpl(read_all_hint);
+void FdMMapReaderBase::HintReadAllImpl() {
+  ChainReader::HintReadAllImpl();
   if (ABSL_PREDICT_FALSE(!ok())) return;
   const int src = SrcFd();
-  FdSetReadAllHint(src, read_all_hint);
+  FdHintReadAll(src);
 }
 
 #endif  // !_WIN32

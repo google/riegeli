@@ -188,7 +188,7 @@ class PositionShiftingReader : public PositionShiftingReaderBase {
 
  protected:
   void Done() override;
-  void SetReadAllHintImpl(bool read_all_hint) override;
+  void HintReadAllImpl() override;
   void VerifyEndImpl() override;
   bool SyncImpl(SyncType sync_type) override;
 
@@ -318,10 +318,11 @@ void PositionShiftingReader<Src>::Done() {
 }
 
 template <typename Src>
-void PositionShiftingReader<Src>::SetReadAllHintImpl(bool read_all_hint) {
+void PositionShiftingReader<Src>::HintReadAllImpl() {
   if (src_.IsOwning()) {
+    if (ABSL_PREDICT_FALSE(!ok())) return;
     SyncBuffer(*src_);
-    src_->SetReadAllHint(read_all_hint);
+    src_->HintReadAll();
     MakeBuffer(*src_);
   }
 }

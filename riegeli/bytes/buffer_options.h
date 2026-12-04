@@ -207,20 +207,20 @@ class ReadBufferSizer {
   // Returns the options passed to the constructor.
   BufferOptions buffer_options() const { return buffer_options_; }
 
-  // Intended storage for the hint set by `Reader::SetReadAllHint()`.
+  // Intended storage for the hint set by `Reader::HintReadAll()`.
   //
-  // If `true` and `exact_size()` is not `absl::nullptr`, this causes larger
+  // If `true` and `exact_size()` is not `std::nullopt`, this causes larger
   // buffer sizes to be used before reaching `*exact_size()`.
-  void set_read_all_hint(bool read_all_hint) { read_all_hint_ = read_all_hint; }
-  bool read_all_hint() const { return read_all_hint_; }
+  void set_hinted_read_all() { hinted_read_all_ = true; }
+  bool hinted_read_all() const { return hinted_read_all_; }
 
   // Intended storage for an exact size of the source, as discovered by the
   // `Reader` itself.
   //
-  // If not `absl::nullptr` and `read_all_hint()` is `true`, this causes larger
+  // If not `std::nullopt` and `hinted_read_all()` is `true`, this causes larger
   // buffer sizes to be used before reaching `*exact_size()`.
   //
-  // Also, if not `absl::nullptr`, this causes a smaller buffer size to be used
+  // Also, if not `std::nullopt`, this causes a smaller buffer size to be used
   // when reaching `*exact_size()`.
   void set_exact_size(std::optional<Position> exact_size) {
     exact_size_ = exact_size;
@@ -264,7 +264,7 @@ class ReadBufferSizer {
   Position base_pos_ = 0;
   // Buffer size recommended by the previous run.
   size_t buffer_length_from_last_run_ = 0;
-  bool read_all_hint_ = false;
+  bool hinted_read_all_ = false;
   std::optional<Position> exact_size_;
 };
 
@@ -298,20 +298,15 @@ class WriteBufferSizer {
   BufferOptions buffer_options() const { return buffer_options_; }
 
   // Intended storage for the hint set by
-  // `{,Backward}Writer::SetWriteSizeHint()`.
+  // `{,Backward}Writer::HintWriteLength()`.
   //
-  // If not `absl::nullptr`, this causes larger buffer sizes to be used before
-  // reaching `*size_hint()`, and a smaller buffer size to be used when reaching
-  // `*size_hint()`.
-  void set_write_size_hint(Position pos,
-                           std::optional<Position> write_size_hint) {
-    if (write_size_hint == std::nullopt) {
-      size_hint_ = std::nullopt;
-    } else {
-      size_hint_ = SaturatingAdd(pos, *write_size_hint);
-    }
+  // If not `std::nullopt`, this causes larger buffer sizes to be used before
+  // reaching `*hinted_size()`, and a smaller buffer size to be used when
+  // reaching `*hinted_size()`.
+  void set_hinted_length(Position pos, Position hinted_length) {
+    hinted_size_ = SaturatingAdd(pos, hinted_length);
   }
-  std::optional<Position> size_hint() const { return size_hint_; }
+  std::optional<Position> hinted_size() const { return hinted_size_; }
 
   // Called at the beginning of a run.
   //
@@ -346,7 +341,7 @@ class WriteBufferSizer {
   Position base_pos_ = 0;
   // Buffer size recommended by the previous run.
   size_t buffer_length_from_last_run_ = 0;
-  std::optional<Position> size_hint_;
+  std::optional<Position> hinted_size_;
 };
 
 // Implementation details follow.
@@ -358,7 +353,7 @@ inline void ReadBufferSizer::Reset() {
   buffer_options_ = BufferOptions();
   base_pos_ = 0;
   buffer_length_from_last_run_ = 0;
-  read_all_hint_ = false;
+  hinted_read_all_ = false;
   exact_size_ = std::nullopt;
 }
 
@@ -366,7 +361,7 @@ inline void ReadBufferSizer::Reset(BufferOptions buffer_options) {
   buffer_options_ = buffer_options;
   base_pos_ = 0;
   buffer_length_from_last_run_ = 0;
-  read_all_hint_ = false;
+  hinted_read_all_ = false;
   exact_size_ = std::nullopt;
 }
 
@@ -389,14 +384,14 @@ inline void WriteBufferSizer::Reset() {
   buffer_options_ = BufferOptions();
   base_pos_ = 0;
   buffer_length_from_last_run_ = 0;
-  size_hint_ = std::nullopt;
+  hinted_size_ = std::nullopt;
 }
 
 inline void WriteBufferSizer::Reset(BufferOptions buffer_options) {
   buffer_options_ = buffer_options;
   base_pos_ = 0;
   buffer_length_from_last_run_ = 0;
-  size_hint_ = std::nullopt;
+  hinted_size_ = std::nullopt;
 }
 
 inline void WriteBufferSizer::EndRun(Position pos) {

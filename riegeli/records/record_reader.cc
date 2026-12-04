@@ -296,7 +296,7 @@ inline bool RecordReaderBase::ParseMetadata(const Chunk& chunk,
       TransposeDecoder::Options().set_recycling_pool_options(
           recycling_pool_options_));
   ChainBackwardWriter<> serialized_metadata_writer(&metadata);
-  serialized_metadata_writer.SetWriteSizeHint(chunk.header.decoded_data_size());
+  serialized_metadata_writer.HintWriteLength(chunk.header.decoded_data_size());
   std::vector<size_t> limits;
   const bool decode_ok = transpose_decoder.Decode(
       1, chunk.header.decoded_data_size(), FieldProjection::All(), data_reader,
