@@ -43,7 +43,6 @@
 #include "google/protobuf/descriptor.pb.h"
 #include "google/protobuf/message_lite.h"
 #include "riegeli/base/arithmetic.h"
-#include "riegeli/base/bytes_ref.h"
 #include "riegeli/base/chain.h"
 #include "riegeli/base/external_ref.h"
 #include "riegeli/base/object.h"
@@ -940,9 +939,9 @@ bool RecordWriterBase::WriteRecord(const google::protobuf::MessageLite& record,
   return WriteRecordImpl(size, record, serialize_options);
 }
 
-bool RecordWriterBase::WriteRecord(BytesRef record) {
+bool RecordWriterBase::WriteRecord(absl::string_view record) {
   if (ABSL_PREDICT_FALSE(!ok())) return false;
-  return WriteRecordImpl(record.size(), absl::string_view(record));
+  return WriteRecordImpl(record.size(), record);
 }
 
 bool RecordWriterBase::WriteRecord(ExternalRef record) {

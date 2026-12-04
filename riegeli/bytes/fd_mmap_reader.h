@@ -38,7 +38,6 @@
 #include "riegeli/bytes/chain_reader.h"
 #include "riegeli/bytes/fd_handle.h"
 #include "riegeli/bytes/fd_internal.h"
-#include "riegeli/bytes/path_ref.h"
 #include "riegeli/bytes/reader.h"
 
 namespace riegeli {
@@ -264,7 +263,7 @@ class FdMMapReader : public FdMMapReaderBase {
                 std::conjunction_v<FdSupportsOpen<DependentSrc>,
                                    std::is_default_constructible<DependentSrc>>,
                 int> = 0>
-  explicit FdMMapReader(PathInitializer filename,
+  explicit FdMMapReader(absl::string_view filename,
                         const Options& options = Options());
 
   // Opens a file for reading, with the filename interpreted relatively to the
@@ -278,7 +277,7 @@ class FdMMapReader : public FdMMapReaderBase {
                 std::conjunction_v<FdSupportsOpenAt<DependentSrc>,
                                    std::is_default_constructible<DependentSrc>>,
                 int> = 0>
-  explicit FdMMapReader(UnownedFd dir_fd, PathRef filename,
+  explicit FdMMapReader(UnownedFd dir_fd, absl::string_view filename,
                         const Options& options = Options());
 
   FdMMapReader(FdMMapReader&& that) = default;
@@ -298,14 +297,14 @@ class FdMMapReader : public FdMMapReaderBase {
             std::enable_if_t<std::conjunction_v<FdSupportsOpen<DependentSrc>,
                                                 SupportsReset<DependentSrc>>,
                              int> = 0>
-  ABSL_ATTRIBUTE_REINITIALIZES void Reset(PathInitializer filename,
+  ABSL_ATTRIBUTE_REINITIALIZES void Reset(absl::string_view filename,
                                           const Options& options = Options());
   template <typename DependentSrc = Src,
             std::enable_if_t<std::conjunction_v<FdSupportsOpenAt<DependentSrc>,
                                                 SupportsReset<DependentSrc>>,
                              int> = 0>
   ABSL_ATTRIBUTE_REINITIALIZES void Reset(UnownedFd dir_fd,
-                                          PathInitializer filename,
+                                          absl::string_view filename,
                                           const Options& options = Options());
 
   // Returns the object providing and possibly owning the fd being read from.
@@ -334,10 +333,11 @@ class FdMMapReader : public FdMMapReaderBase {
 
   template <typename DependentSrc = Src,
             std::enable_if_t<FdSupportsOpen<DependentSrc>::value, int> = 0>
-  void OpenImpl(PathInitializer filename, const Options& options);
+  void OpenImpl(absl::string_view filename, const Options& options);
   template <typename DependentSrc = Src,
             std::enable_if_t<FdSupportsOpenAt<DependentSrc>::value, int> = 0>
-  void OpenAtImpl(UnownedFd dir_fd, PathRef filename, const Options& options);
+  void OpenAtImpl(UnownedFd dir_fd, absl::string_view filename,
+                  const Options& options);
 
   template <typename DependentSrc = Src,
             std::enable_if_t<std::is_same_v<DependentSrc, UnownedFd>, int> = 0>
@@ -355,7 +355,7 @@ explicit FdMMapReader(Src&& src, const FdMMapReaderBase::Options& options =
         std::disjunction_v<std::is_convertible<Src&&, int>,
                            std::is_convertible<Src&&, absl::string_view>>,
         OwnedFd, TargetT<Src>>>;
-explicit FdMMapReader(UnownedFd dir_fd, PathRef filename,
+explicit FdMMapReader(UnownedFd dir_fd, absl::string_view filename,
                       const FdMMapReaderBase::Options& options =
                           FdMMapReaderBase::Options()) -> FdMMapReader<OwnedFd>;
 
@@ -409,10 +409,10 @@ template <typename DependentSrc,
               std::conjunction_v<FdSupportsOpen<DependentSrc>,
                                  std::is_default_constructible<DependentSrc>>,
               int>>
-inline FdMMapReader<Src>::FdMMapReader(PathInitializer filename,
+inline FdMMapReader<Src>::FdMMapReader(absl::string_view filename,
                                        const Options& options)
     : src_(riegeli::Maker()) {
-  OpenImpl(std::move(filename), options);
+  OpenImpl(filename, options);
 }
 
 template <typename Src>
@@ -421,7 +421,8 @@ template <typename DependentSrc,
               std::conjunction_v<FdSupportsOpenAt<DependentSrc>,
                                  std::is_default_constructible<DependentSrc>>,
               int>>
-inline FdMMapReader<Src>::FdMMapReader(UnownedFd dir_fd, PathRef filename,
+inline FdMMapReader<Src>::FdMMapReader(UnownedFd dir_fd,
+                                       absl::string_view filename,
                                        const Options& options)
     : src_(riegeli::Maker()) {
   OpenAtImpl(std::move(dir_fd), filename, options);
@@ -453,13 +454,13 @@ template <typename DependentSrc,
           std::enable_if_t<std::conjunction_v<FdSupportsOpen<DependentSrc>,
                                               SupportsReset<DependentSrc>>,
                            int>>
-inline void FdMMapReader<Src>::Reset(PathInitializer filename,
+inline void FdMMapReader<Src>::Reset(absl::string_view filename,
                                      const Options& options) {
   // In case `filename` is owned by `src_` and gets invalidated.
-  std::string filename_copy = std::move(filename);
+  std::string filename_copy(filename);
   riegeli::Reset(src_.manager());
   FdMMapReaderBase::Reset();
-  OpenImpl(std::move(filename_copy), options);
+  OpenImpl(filename_copy, options);
 }
 
 template <typename Src>
@@ -467,10 +468,11 @@ template <typename DependentSrc,
           std::enable_if_t<std::conjunction_v<FdSupportsOpenAt<DependentSrc>,
                                               SupportsReset<DependentSrc>>,
                            int>>
-inline void FdMMapReader<Src>::Reset(UnownedFd dir_fd, PathInitializer filename,
+inline void FdMMapReader<Src>::Reset(UnownedFd dir_fd,
+                                     absl::string_view filename,
                                      const Options& options) {
   // In case `filename` is owned by `src_` and gets invalidated.
-  std::string filename_copy = std::move(filename);
+  std::string filename_copy(filename);
   riegeli::Reset(src_.manager());
   FdMMapReaderBase::Reset();
   OpenAtImpl(dir_fd, filename_copy, options);
@@ -479,9 +481,9 @@ inline void FdMMapReader<Src>::Reset(UnownedFd dir_fd, PathInitializer filename,
 template <typename Src>
 template <typename DependentSrc,
           std::enable_if_t<FdSupportsOpen<DependentSrc>::value, int>>
-void FdMMapReader<Src>::OpenImpl(PathInitializer filename,
+void FdMMapReader<Src>::OpenImpl(absl::string_view filename,
                                  const Options& options) {
-  absl::Status status = src_.manager().Open(std::move(filename), options.mode(),
+  absl::Status status = src_.manager().Open(filename, options.mode(),
                                             OwnedFd::kDefaultPermissions);
   if (ABSL_PREDICT_FALSE(!status.ok())) {
     FdMMapReaderBase::Reset(kClosed);
@@ -494,11 +496,11 @@ void FdMMapReader<Src>::OpenImpl(PathInitializer filename,
 template <typename Src>
 template <typename DependentSrc,
           std::enable_if_t<FdSupportsOpenAt<DependentSrc>::value, int>>
-void FdMMapReader<Src>::OpenAtImpl(UnownedFd dir_fd, PathRef filename,
+void FdMMapReader<Src>::OpenAtImpl(UnownedFd dir_fd, absl::string_view filename,
                                    const Options& options) {
   absl::Status status =
-      src_.manager().OpenAt(std::move(dir_fd), absl::string_view(filename),
-                            options.mode(), OwnedFd::kDefaultPermissions);
+      src_.manager().OpenAt(std::move(dir_fd), filename, options.mode(),
+                            OwnedFd::kDefaultPermissions);
   if (ABSL_PREDICT_FALSE(!status.ok())) {
     FdMMapReaderBase::Reset(kClosed);
     FailWithoutAnnotation(std::move(status));

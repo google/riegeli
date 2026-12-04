@@ -27,8 +27,6 @@
 #include <cerrno>
 #include <limits>
 #include <optional>
-#include <string>
-#include <utility>
 
 #include "absl/base/dynamic_annotations.h"
 #include "absl/base/optimization.h"
@@ -263,11 +261,11 @@ static int WriterCFileClose(void* cookie) {
 }  // extern "C"
 
 OwnedCFile WriterCFileImpl(WriterCFileCookieBase* cookie,
-                           std::string&& filename) {
+                           absl::string_view filename) {
   return OwnedCFile(fopencookie(cookie, cookie->OpenMode(),
                                 {WriterCFileRead, WriterCFileWrite,
                                  WriterCFileSeek, WriterCFileClose}),
-                    std::move(filename));
+                    filename);
 }
 
 }  // namespace riegeli::cfile_internal

@@ -39,12 +39,10 @@
 #include "riegeli/base/any.h"
 #include "riegeli/base/compare.h"
 #include "riegeli/base/maker.h"
-#include "riegeli/base/reset.h"
 #include "riegeli/base/shared_ptr.h"
 #include "riegeli/base/type_erased_ref.h"
 #include "riegeli/base/type_traits.h"
 #include "riegeli/bytes/fd_internal.h"
-#include "riegeli/bytes/path_ref.h"
 
 namespace riegeli {
 
@@ -83,13 +81,12 @@ template <typename T>
 struct FdSupportsOpen<
     T, std::enable_if_t<std::is_convertible_v<
            decltype(std::declval<T&>().Open(
-               std::declval<PathInitializer>(), std::declval<int>(),
+               std::declval<absl::string_view>(), std::declval<int>(),
                std::declval<fd_internal::Permissions>())),
            absl::Status>>> : std::true_type {};
 
 // `FdSupportsOpenAt<T>::value` is `true` if `T` supports `OpenAt()` with the
-// signature like in `OwnedFd` (with `permissions` present), but taking
-// `absl::string_view filename` instead of `PathRef filename` is sufficient.
+// signature like in `OwnedFd`, but `permissions` can be required.
 
 template <typename T, typename Enable = void>
 struct FdSupportsOpenAt : std::false_type {};
@@ -119,12 +116,12 @@ struct FdSupportsOpenAt<
 //   bool IsOwning() const;
 //
 //   // Opens a new fd, like with `open()`, but taking
-//   // `PathInitializer filename` instead of `const char* filename` and
+//   // `absl::string_view filename` instead of `const char* filename` and
 //   // returning `absl::Status` instead of `int`.
 //   //
 //   // Optional. Not used by `FdHandle` itself. Used by `FdReader` and
 //   // `FdWriter` constructors from the filename.
-//   absl::Status Open(PathInitializer filename, int mode,
+//   absl::Status Open(absl::string_view filename, int mode,
 //                     OwnedFd::Permissions permissions);
 //
 //   // Returns the filename of the fd, or "<none>" for
@@ -285,8 +282,8 @@ class ABSL_ATTRIBUTE_TRIVIAL_ABI FdDeleterBase {
  public:
   FdDeleterBase() = default;
 
-  explicit FdDeleterBase(PathInitializer filename)
-      : metadata_(riegeli::Maker<Metadata>(std::move(filename))) {}
+  explicit FdDeleterBase(absl::string_view filename)
+      : metadata_(riegeli::Maker<Metadata>(filename)) {}
 
   // Supports creating a `FdBase` converted from `UnownedFd`.
   explicit FdDeleterBase(const UnownedFdDeleter& that);
@@ -294,11 +291,11 @@ class ABSL_ATTRIBUTE_TRIVIAL_ABI FdDeleterBase {
 
   void Reset() { metadata_ = nullptr; }
 
-  void Reset(PathInitializer filename) {
+  void Reset(absl::string_view filename) {
     if (!metadata_.IsUnique()) {
-      metadata_.Reset(riegeli::Maker<Metadata>(std::move(filename)));
+      metadata_.Reset(riegeli::Maker<Metadata>(filename));
     } else {
-      riegeli::Reset(metadata_->filename, std::move(filename));
+      metadata_->filename = filename;
     }
   }
 
@@ -310,12 +307,12 @@ class ABSL_ATTRIBUTE_TRIVIAL_ABI FdDeleterBase {
   void Reset(FdDeleterBase&& that);
 
   absl::string_view filename() const {
-    if (ABSL_PREDICT_FALSE(metadata_ == nullptr)) return kDefaultFilename;
+    if (ABSL_PREDICT_FALSE(metadata_ == nullptr)) return "<none>";
     return metadata_->filename;
   }
 
   const char* c_filename() const {
-    if (ABSL_PREDICT_FALSE(metadata_ == nullptr)) return kDefaultFilenameCStr;
+    if (ABSL_PREDICT_FALSE(metadata_ == nullptr)) return "<none>";
     return metadata_->filename.c_str();
   }
 
@@ -328,13 +325,12 @@ class ABSL_ATTRIBUTE_TRIVIAL_ABI FdDeleterBase {
 
  private:
   struct Metadata {
-    explicit Metadata(PathInitializer filename)
-        : filename(std::move(filename)) {}
+    explicit Metadata(absl::string_view filename) : filename(filename) {}
 
     std::string filename;
   };
 
-  // `nullptr` means `filename = kDefaultFilename`.
+  // `nullptr` means `filename = "<none>"`.
   SharedPtr<Metadata> metadata_;
 };
 
@@ -410,8 +406,8 @@ class ABSL_ATTRIBUTE_TRIVIAL_ABI FdBase {
 
   // Creates an `FdBase` which stores `fd` with `filename`.
   explicit FdBase(int fd ABSL_ATTRIBUTE_LIFETIME_BOUND,
-                  PathInitializer filename)
-      : fd_(fd), deleter_(std::move(filename)) {}
+                  absl::string_view filename)
+      : fd_(fd), deleter_(filename) {}
 
   // Creates a `FdBase` converted from `UnownedFd`.
   template <typename DependentDeleter = Deleter,
@@ -450,9 +446,9 @@ class ABSL_ATTRIBUTE_TRIVIAL_ABI FdBase {
       deleter_.Reset(FilenameForFd(fd));
     }
   }
-  ABSL_ATTRIBUTE_REINITIALIZES void Reset(int fd, PathInitializer filename) {
+  ABSL_ATTRIBUTE_REINITIALIZES void Reset(int fd, absl::string_view filename) {
     SetFdKeepFilename(fd);
-    deleter_.Reset(std::move(filename));
+    deleter_.Reset(filename);
   }
   template <typename OtherDeleter,
             std::enable_if_t<std::disjunction_v<
@@ -598,20 +594,20 @@ class OwnedFd : public fd_internal::FdBase<fd_internal::OwnedFdDeleter>,
 
   using FdBase::Release;
 
-  // Opens a new fd, like with `open()`, but taking `PathInitializer filename`
+  // Opens a new fd, like with `open()`, but taking `absl::string_view filename`
   // instead of `const char* filename` and returning `absl::Status` instead of
   // `int`.
   ABSL_ATTRIBUTE_REINITIALIZES absl::Status Open(
-      PathInitializer filename, int mode,
+      absl::string_view filename, int mode,
       Permissions permissions = kDefaultPermissions);
 
 #ifndef _WIN32
   // Opens a new fd with the filename interpreted relatively to the directory
   // specified by an existing fd, like with `openat()`, but taking
-  // `PathRef filename` instead of `const char* filename` and returning
-  // `absl::Status` instead of `int`.
+  // `absl::string_view filename` instead of `const char* filename` and
+  // returning `absl::Status` instead of `int`.
   ABSL_ATTRIBUTE_REINITIALIZES absl::Status OpenAt(
-      UnownedFd dir_fd, PathRef filename, int mode,
+      UnownedFd dir_fd, absl::string_view filename, int mode,
       Permissions permissions = kDefaultPermissions);
 #endif  // !_WIN32
 

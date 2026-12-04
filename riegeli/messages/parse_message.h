@@ -27,10 +27,10 @@
 #include "absl/log/die_if_null.h"
 #include "absl/status/status.h"
 #include "absl/strings/cord.h"
+#include "absl/strings/string_view.h"
 #include "google/protobuf/io/coded_stream.h"
 #include "google/protobuf/io/zero_copy_stream.h"
 #include "google/protobuf/message_lite.h"
-#include "riegeli/base/bytes_ref.h"
 #include "riegeli/base/chain.h"
 #include "riegeli/base/dependency.h"
 #include "riegeli/bytes/limiting_reader.h"
@@ -147,7 +147,8 @@ absl::Status ParseLengthPrefixedMessage(
 // Returns status:
 //  * `status.ok()`  - success (`dest` is filled)
 //  * `!status.ok()` - failure (`dest` is unspecified)
-absl::Status ParseMessage(BytesRef src, google::protobuf::MessageLite& dest,
+absl::Status ParseMessage(absl::string_view src,
+                          google::protobuf::MessageLite& dest,
                           ParseMessageOptions options = ParseMessageOptions());
 absl::Status ParseMessage(const Chain& src, google::protobuf::MessageLite& dest,
                           ParseMessageOptions options = ParseMessageOptions());

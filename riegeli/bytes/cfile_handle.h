@@ -27,15 +27,12 @@
 #include "absl/status/status.h"
 #include "absl/strings/string_view.h"
 #include "riegeli/base/any.h"
-#include "riegeli/base/c_string_ref.h"
 #include "riegeli/base/compare.h"
 #include "riegeli/base/maker.h"
-#include "riegeli/base/reset.h"
 #include "riegeli/base/shared_ptr.h"
 #include "riegeli/base/type_erased_ref.h"
 #include "riegeli/base/type_traits.h"
 #include "riegeli/bytes/cfile_internal.h"
-#include "riegeli/bytes/path_ref.h"
 
 namespace riegeli {
 
@@ -54,8 +51,7 @@ struct SupportsCFileHandle<
     : std::true_type {};
 
 // `CFileSupportsOpen<T>::value` is `true` if `T` supports `Open()` with the
-// signature like in `OwnedCFile`, but taking `const char* mode` instead of
-// `CStringRef mode` is sufficient.
+// signature like in `OwnedCFile`.
 
 template <typename T, typename Enable = void>
 struct CFileSupportsOpen : std::false_type {};
@@ -63,7 +59,7 @@ struct CFileSupportsOpen : std::false_type {};
 template <typename T>
 struct CFileSupportsOpen<
     T, std::enable_if_t<std::is_convertible_v<
-           decltype(std::declval<T&>().Open(std::declval<PathInitializer>(),
+           decltype(std::declval<T&>().Open(std::declval<absl::string_view>(),
                                             std::declval<const char*>())),
            absl::Status>>> : std::true_type {};
 
@@ -84,12 +80,12 @@ struct CFileSupportsOpen<
 //   bool IsOwning() const;
 //
 //   // Opens a new `FILE*`, like with `fopen()` but taking
-//   // `PathInitializer filename` instead of `const char* filename` and
+//   // `absl::string_view filename` instead of `const char* filename` and
 //   // returning `absl::Status` instead of `FILE*`.
 //   //
 //   // Optional. Not used by `CFileHandle` itself. Used by `CFileReader` and
 //   // `CFileWriter` constructors from the filename.
-//   absl::Status Open(PathInitializer filename, const char* mode);
+//   absl::Status Open(absl::string_view filename, const char* mode);
 //
 //   // Returns the filename of the `FILE*`, or "<none>" for
 //   // default-constructed or moved-from target. Unchanged by `Close()`.
@@ -251,8 +247,8 @@ class ABSL_ATTRIBUTE_TRIVIAL_ABI CFileDeleterBase {
  public:
   CFileDeleterBase() = default;
 
-  explicit CFileDeleterBase(PathInitializer filename)
-      : metadata_(riegeli::Maker<Metadata>(std::move(filename))) {}
+  explicit CFileDeleterBase(absl::string_view filename)
+      : metadata_(riegeli::Maker<Metadata>(filename)) {}
 
   // Supports creating a `CFileBase` converted from `UnownedCFile`.
   explicit CFileDeleterBase(const UnownedCFileDeleter& that);
@@ -260,11 +256,11 @@ class ABSL_ATTRIBUTE_TRIVIAL_ABI CFileDeleterBase {
 
   void Reset() { metadata_ = nullptr; }
 
-  void Reset(PathInitializer filename) {
+  void Reset(absl::string_view filename) {
     if (!metadata_.IsUnique()) {
-      metadata_.Reset(riegeli::Maker<Metadata>(std::move(filename)));
+      metadata_.Reset(riegeli::Maker<Metadata>(filename));
     } else {
-      riegeli::Reset(metadata_->filename, std::move(filename));
+      metadata_->filename = filename;
     }
   }
 
@@ -276,12 +272,12 @@ class ABSL_ATTRIBUTE_TRIVIAL_ABI CFileDeleterBase {
   void Reset(CFileDeleterBase&& that);
 
   absl::string_view filename() const {
-    if (ABSL_PREDICT_FALSE(metadata_ == nullptr)) return kDefaultFilename;
+    if (ABSL_PREDICT_FALSE(metadata_ == nullptr)) return "<none>";
     return metadata_->filename;
   }
 
   const char* c_filename() const {
-    if (ABSL_PREDICT_FALSE(metadata_ == nullptr)) return kDefaultFilenameCStr;
+    if (ABSL_PREDICT_FALSE(metadata_ == nullptr)) return "<none>";
     return metadata_->filename.c_str();
   }
 
@@ -294,13 +290,12 @@ class ABSL_ATTRIBUTE_TRIVIAL_ABI CFileDeleterBase {
 
  private:
   struct Metadata {
-    explicit Metadata(PathInitializer filename)
-        : filename(std::move(filename)) {}
+    explicit Metadata(absl::string_view filename) : filename(filename) {}
 
     std::string filename;
   };
 
-  // `nullptr` means `filename = kDefaultFilename`.
+  // `nullptr` means `filename = "<none>"`.
   SharedPtr<Metadata> metadata_;
 };
 
@@ -369,8 +364,8 @@ class ABSL_ATTRIBUTE_TRIVIAL_ABI CFileBase {
 
   // Creates a `CFileBase` which stores `file` with `filename`.
   explicit CFileBase(FILE* file ABSL_ATTRIBUTE_LIFETIME_BOUND,
-                     PathInitializer filename)
-      : file_(file), deleter_(std::move(filename)) {}
+                     absl::string_view filename)
+      : file_(file), deleter_(filename) {}
 
   // Creates a `CFileBase` converted from `UnownedCFile`.
   template <
@@ -412,9 +407,9 @@ class ABSL_ATTRIBUTE_TRIVIAL_ABI CFileBase {
     }
   }
   ABSL_ATTRIBUTE_REINITIALIZES void Reset(FILE* file,
-                                          PathInitializer filename) {
+                                          absl::string_view filename) {
     SetFileKeepFilename(file);
-    deleter_.Reset(std::move(filename));
+    deleter_.Reset(filename);
   }
   template <
       typename OtherDeleter,
@@ -558,11 +553,10 @@ class OwnedCFile
   using CFileBase::Release;
 
   // Opens a new `FILE*`, like with `fopen()`, but taking
-  // `PathInitializer filename` instead of `const char* filename`,
-  // `CStringRef mode` instead of `const char* mode`, and returning
-  // `absl::Status` instead of `FILE*`.
-  ABSL_ATTRIBUTE_REINITIALIZES absl::Status Open(PathInitializer filename,
-                                                 CStringRef mode);
+  // `absl::string_view filename` instead of `const char* filename` and
+  // returning `absl::Status` instead of `FILE*`.
+  ABSL_ATTRIBUTE_REINITIALIZES absl::Status Open(absl::string_view filename,
+                                                 const char* mode);
 
   // Closes the `FILE*` if present.
   //

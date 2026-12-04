@@ -28,12 +28,11 @@
 #include "absl/base/attributes.h"
 #include "absl/base/optimization.h"
 #include "absl/log/absl_check.h"
+#include "absl/strings/string_view.h"
 #include "riegeli/base/dependency.h"
 #include "riegeli/base/initializer.h"
-#include "riegeli/base/reset.h"
 #include "riegeli/bytes/cfile_handle.h"
 #include "riegeli/bytes/errno_mapping.h"
-#include "riegeli/bytes/path_ref.h"
 #include "riegeli/bytes/reader.h"
 
 namespace riegeli {
@@ -51,14 +50,14 @@ class ReaderCFileOptions {
   // The filename assumed by the returned `OwnedCFile`.
   //
   // Default: "<unspecified>".
-  ReaderCFileOptions& set_filename(PathInitializer filename) &
+  ReaderCFileOptions& set_filename(absl::string_view filename) &
       ABSL_ATTRIBUTE_LIFETIME_BOUND {
-    riegeli::Reset(filename_, std::move(filename));
+    filename_ = filename;
     return *this;
   }
-  ReaderCFileOptions&& set_filename(PathInitializer filename) &&
+  ReaderCFileOptions&& set_filename(absl::string_view filename) &&
       ABSL_ATTRIBUTE_LIFETIME_BOUND {
-    return std::move(set_filename(std::move(filename)));
+    return std::move(set_filename(filename));
   }
   std::string& filename() ABSL_ATTRIBUTE_LIFETIME_BOUND { return filename_; }
   const std::string& filename() const ABSL_ATTRIBUTE_LIFETIME_BOUND {
@@ -90,8 +89,8 @@ class ReaderCFileOptions {
 template <
     typename Src,
     std::enable_if_t<TargetSupportsDependency<Reader*, Src>::value, int> = 0>
-OwnedCFile ReaderCFile(Src&& src,
-                       ReaderCFileOptions options = ReaderCFileOptions());
+OwnedCFile ReaderCFile(
+    Src&& src, const ReaderCFileOptions& options = ReaderCFileOptions());
 
 // Implementation details follow.
 
@@ -153,17 +152,17 @@ int ReaderCFileCookie<Src>::Close() {
 }
 
 OwnedCFile ReaderCFileImpl(ReaderCFileCookieBase* cookie,
-                           std::string&& filename);
+                           absl::string_view filename);
 
 }  // namespace cfile_internal
 
 template <typename Src,
           std::enable_if_t<TargetSupportsDependency<Reader*, Src>::value, int>>
-OwnedCFile ReaderCFile(Src&& src, ReaderCFileOptions options) {
+OwnedCFile ReaderCFile(Src&& src, const ReaderCFileOptions& options) {
   return cfile_internal::ReaderCFileImpl(
       new cfile_internal::ReaderCFileCookie<TargetT<Src>>(
           std::forward<Src>(src)),
-      std::move(options.filename()));
+      options.filename());
 }
 
 }  // namespace riegeli

@@ -27,16 +27,14 @@
 #include <cerrno>
 #include <limits>
 #include <optional>
-#include <string>
-#include <utility>
 
 #include "absl/base/optimization.h"
 #include "absl/status/status.h"
+#include "absl/strings/string_view.h"
 #include "riegeli/base/arithmetic.h"
 #include "riegeli/base/types.h"
 #include "riegeli/bytes/cfile_handle.h"
 #include "riegeli/bytes/errno_mapping.h"
-#include "riegeli/bytes/path_ref.h"
 #include "riegeli/bytes/reader.h"
 
 namespace riegeli::cfile_internal {
@@ -168,11 +166,11 @@ static int ReaderCFileClose(void* cookie) {
 }  // extern "C"
 
 OwnedCFile ReaderCFileImpl(ReaderCFileCookieBase* cookie,
-                           std::string&& filename) {
+                           absl::string_view filename) {
   return OwnedCFile(fopencookie(cookie, "r",
                                 {ReaderCFileRead, nullptr, ReaderCFileSeek,
                                  ReaderCFileClose}),
-                    std::move(filename));
+                    filename);
 }
 
 }  // namespace riegeli::cfile_internal

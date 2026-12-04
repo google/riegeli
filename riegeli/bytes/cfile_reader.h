@@ -32,13 +32,11 @@
 #include "riegeli/base/maker.h"
 #include "riegeli/base/object.h"
 #include "riegeli/base/reset.h"
-#include "riegeli/base/string_ref.h"
 #include "riegeli/base/types.h"
 #include "riegeli/bytes/buffer_options.h"
 #include "riegeli/bytes/buffered_reader.h"
 #include "riegeli/bytes/cfile_handle.h"
 #include "riegeli/bytes/file_mode_string.h"
-#include "riegeli/bytes/path_ref.h"
 
 namespace riegeli {
 
@@ -62,13 +60,13 @@ class CFileReaderBase : public BufferedReader {
     // `mode()` can also be changed with `set_inheritable()` and `set_text()`.
     //
     // Default: "re" (on Windows: "rbN").
-    Options& set_mode(StringInitializer mode) & ABSL_ATTRIBUTE_LIFETIME_BOUND {
-      riegeli::Reset(mode_, std::move(mode));
+    Options& set_mode(absl::string_view mode) & ABSL_ATTRIBUTE_LIFETIME_BOUND {
+      mode_ = mode;
       return *this;
     }
-    Options&& set_mode(StringInitializer mode) &&
+    Options&& set_mode(absl::string_view mode) &&
         ABSL_ATTRIBUTE_LIFETIME_BOUND {
-      return std::move(set_mode(std::move(mode)));
+      return std::move(set_mode(mode));
     }
     const std::string& mode() const ABSL_ATTRIBUTE_LIFETIME_BOUND {
       return mode_;
@@ -288,7 +286,7 @@ class CFileReader : public CFileReaderBase {
                 std::conjunction_v<CFileSupportsOpen<DependentSrc>,
                                    std::is_default_constructible<DependentSrc>>,
                 int> = 0>
-  explicit CFileReader(PathInitializer filename,
+  explicit CFileReader(absl::string_view filename,
                        const Options& options = Options());
 
   CFileReader(CFileReader&& that) = default;
@@ -308,7 +306,7 @@ class CFileReader : public CFileReaderBase {
             std::enable_if_t<std::conjunction_v<CFileSupportsOpen<DependentSrc>,
                                                 SupportsReset<DependentSrc>>,
                              int> = 0>
-  ABSL_ATTRIBUTE_REINITIALIZES void Reset(PathInitializer filename,
+  ABSL_ATTRIBUTE_REINITIALIZES void Reset(absl::string_view filename,
                                           const Options& options = Options());
 
   // Returns the object providing and possibly owning the `FILE` being read
@@ -335,7 +333,7 @@ class CFileReader : public CFileReaderBase {
  private:
   template <typename DependentSrc = Src,
             std::enable_if_t<CFileSupportsOpen<DependentSrc>::value, int> = 0>
-  void OpenImpl(PathInitializer filename, const Options& options);
+  void OpenImpl(absl::string_view filename, const Options& options);
 
   // The object providing and possibly owning the `FILE` being read from.
   Dependency<CFileHandle, Src> src_;
@@ -347,7 +345,7 @@ explicit CFileReader(Src&& src, const CFileReaderBase::Options& options =
                                     CFileReaderBase::Options())
     -> CFileReader<std::conditional_t<
         std::disjunction_v<std::is_convertible<Src&&, FILE*>,
-                           std::is_convertible<Src&&, PathInitializer>>,
+                           std::is_convertible<Src&&, absl::string_view>>,
         OwnedCFile, TargetT<Src>>>;
 
 // Implementation details follow.
@@ -423,11 +421,11 @@ template <typename DependentSrc,
               std::conjunction_v<CFileSupportsOpen<DependentSrc>,
                                  std::is_default_constructible<DependentSrc>>,
               int>>
-inline CFileReader<Src>::CFileReader(PathInitializer filename,
+inline CFileReader<Src>::CFileReader(absl::string_view filename,
                                      const Options& options)
     : CFileReaderBase(options.buffer_options(), options.growing_source()),
       src_(riegeli::Maker()) {
-  OpenImpl(std::move(filename), options);
+  OpenImpl(filename, options);
 }
 
 template <typename Src>
@@ -456,22 +454,21 @@ template <typename DependentSrc,
           std::enable_if_t<std::conjunction_v<CFileSupportsOpen<DependentSrc>,
                                               SupportsReset<DependentSrc>>,
                            int>>
-inline void CFileReader<Src>::Reset(PathInitializer filename,
+inline void CFileReader<Src>::Reset(absl::string_view filename,
                                     const Options& options) {
   // In case `filename` is owned by `src_` and gets invalidated.
-  std::string filename_copy = std::move(filename);
+  std::string filename_copy(filename);
   riegeli::Reset(src_.manager());
   CFileReaderBase::Reset(options.buffer_options(), options.growing_source());
-  OpenImpl(std::move(filename_copy), options);
+  OpenImpl(filename_copy, options);
 }
 
 template <typename Src>
 template <typename DependentSrc,
           std::enable_if_t<CFileSupportsOpen<DependentSrc>::value, int>>
-void CFileReader<Src>::OpenImpl(PathInitializer filename,
+void CFileReader<Src>::OpenImpl(absl::string_view filename,
                                 const Options& options) {
-  absl::Status status =
-      src_.manager().Open(std::move(filename), options.mode());
+  absl::Status status = src_.manager().Open(filename, options.mode().c_str());
   if (ABSL_PREDICT_FALSE(!status.ok())) {
     CFileReaderBase::Reset(kClosed);
     FailWithoutAnnotation(std::move(status));

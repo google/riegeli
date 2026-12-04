@@ -24,7 +24,6 @@
 #include "absl/hash/hash.h"
 #include "absl/log/absl_check.h"
 #include "absl/strings/string_view.h"
-#include "riegeli/base/bytes_ref.h"
 #include "riegeli/base/compact_string.h"
 #include "riegeli/base/compare.h"
 #include "riegeli/base/iterable.h"
@@ -58,9 +57,9 @@ class ABSL_ATTRIBUTE_TRIVIAL_ABI OptionalCompactString
   }
 
   // Creates an `OptionalCompactString` which holds a copy of `src`.
-  explicit OptionalCompactString(BytesRef src)
+  explicit OptionalCompactString(absl::string_view src)
       : repr_(CompactString(src).RawMove()) {}
-  OptionalCompactString& operator=(BytesRef src) {
+  OptionalCompactString& operator=(absl::string_view src) {
     const uintptr_t old_repr =
         std::exchange(repr_, CompactString(src).RawMove());
     if (old_repr != kNullRepr) CompactString::MoveFromRaw(old_repr);

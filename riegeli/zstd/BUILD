@@ -74,7 +74,6 @@ cc_library(
     visibility = ["//visibility:private"],
     deps = [
         "//riegeli/base:arithmetic",
-        "//riegeli/base:bytes_ref",
         "//riegeli/base:initializer",
         "//riegeli/base:shared_ptr",
         "@com_google_absl//absl/base",

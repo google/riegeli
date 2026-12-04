@@ -19,19 +19,24 @@
 #include <stdint.h>
 
 #include <array>
+#include <cstring>
 #include <string>
 #include <type_traits>
 #include <utility>
 
 #include "absl/meta/type_traits.h"
 #include "absl/numeric/int128.h"
+#include "absl/strings/string_view.h"
+#include "absl/types/span.h"
+#include "riegeli/base/null_safe_memcpy.h"
 #include "riegeli/endian/endian_reading.h"
 #include "riegeli/endian/endian_writing.h"
 
 namespace riegeli {
 
 // `DigestConverterImpl<From, To>::Convert(From)` specifies how to convert a
-// digest to another supported type.
+// digest to another supported type. `From` and `To` are cv-unqualified
+// non-reference types.
 //
 // This template is specialized but does not have a primary definition.
 template <typename From, typename To, typename Enable = void>
@@ -49,177 +54,198 @@ struct HasDigestConverterImpl<
     std::void_t<decltype(DigestConverterImpl<From, To>::Convert(
         std::declval<From>()))>> : std::true_type {};
 
-// `DigestConverterImpl<From, To>` tries to transform `From` from types with
-// more information to types with less information, or from integers or arrays
-// of integers of larger sizes to arrays of integers of smaller sizes, and then
-// considers further transformations, until reaching a type which can be
-// natively explicitly converted to `To`.
-//
-// To prevent infinite recursion, in conversions from arrays of integers of
-// smaller sizes to integers or arrays of integers of larger sizes, further
-// conversions using `DigestConverterImpl` are not considered, only types which
-// can be natively explicitly converted.
+namespace digest_converter_internal {
 
-// A digest can be converted if its type can be natively explicitly converted.
-// This includes the case when `To` is the same as `From`.
+template <typename T>
+struct IsScalarUnsignedInt
+    : std::disjunction<std::is_same<T, uint8_t>, std::is_same<T, uint16_t>,
+                       std::is_same<T, uint32_t>, std::is_same<T, uint64_t>,
+                       std::is_same<T, absl::uint128>> {};
+
+// `FixedWidthDigestTraits<T>` is defined for `uint{8,16,32,64}_t`,
+// `absl::uint128`, `std::array<Elem, size>` of those types in Big Endian
+// element order, and `std::array<char, size>`.
+template <typename T, typename Enable = void>
+struct FixedWidthDigestTraits {};
+
+template <typename T>
+struct FixedWidthDigestTraits<T,
+                              std::enable_if_t<IsScalarUnsignedInt<T>::value>> {
+  static constexpr size_t kSize = sizeof(T);
+
+  static void WriteBigEndian(T value, char* dest) {
+    riegeli::WriteBigEndian<T>(value, dest);
+  }
+
+  static T ReadBigEndian(const char* src) {
+    return riegeli::ReadBigEndian<T>(src);
+  }
+};
+
+template <typename Elem, size_t size>
+struct FixedWidthDigestTraits<
+    std::array<Elem, size>,
+    std::enable_if_t<IsScalarUnsignedInt<Elem>::value>> {
+  static constexpr size_t kSize = size * sizeof(Elem);
+
+  static void WriteBigEndian(const std::array<Elem, size>& value, char* dest) {
+    riegeli::WriteBigEndians<Elem>(absl::MakeConstSpan(value.data(), size),
+                                   dest);
+  }
+
+  static std::array<Elem, size> ReadBigEndian(const char* src) {
+    std::array<Elem, size> result;
+    riegeli::ReadBigEndians<Elem>(src, absl::MakeSpan(result.data(), size));
+    return result;
+  }
+};
+
+template <size_t size>
+struct FixedWidthDigestTraits<std::array<char, size>> {
+  static constexpr size_t kSize = size;
+
+  static void WriteBigEndian(const std::array<char, size>& value, char* dest) {
+    riegeli::null_safe_memcpy(dest, value.data(), size);
+  }
+
+  static std::array<char, size> ReadBigEndian(const char* src) {
+    std::array<char, size> result;
+    riegeli::null_safe_memcpy(result.data(), src, size);
+    return result;
+  }
+};
+
+template <typename T, typename Enable = void>
+struct IsFixedWidthDigest : std::false_type {};
+
+template <typename T>
+struct IsFixedWidthDigest<
+    T, std::void_t<decltype(FixedWidthDigestTraits<T>::kSize)>>
+    : std::true_type {};
+
+template <typename From, typename To>
+struct FixedWidthDigestFitsIn
+    : std::bool_constant<(FixedWidthDigestTraits<From>::kSize <=
+                          FixedWidthDigestTraits<To>::kSize)> {};
+
+template <typename From, typename To, typename Enable = void>
+struct CanCallDigestConverterImpl : std::false_type {};
+
+template <typename From, typename To>
+struct CanCallDigestConverterImpl<
+    From, To,
+    std::void_t<decltype(DigestConverterImpl<
+                         absl::remove_cvref_t<From>,
+                         std::remove_cv_t<To>>::Convert(std::declval<From>()))>>
+    : std::true_type {};
+
+}  // namespace digest_converter_internal
+
+// Supported `DigestConverterImpl<From, To>` conversions:
+//
+//  * Identity (`T` -> `T`).
+//  * Widening Big Endian conversions across fixed-width types:
+//    `uint{8,16,32,64}_t`, `absl::uint128`, `std::array<Elem, size>` of those
+//    types (Big Endian element order), and `std::array<char, size>`.
+//  * Conversions from fixed-width types above (using Big Endian) and classes
+//    implicitly convertible to `absl::string_view` or `absl::Span<const char>`
+//    (such as `absl::string_view`, `absl::Span<char>`, and `std::vector<char>`)
+//    to `std::string`.
+
+// Identity conversion.
+template <typename T>
+struct DigestConverterImpl<
+    T, T,
+    std::enable_if_t<std::disjunction_v<std::is_copy_constructible<T>,
+                                        std::is_move_constructible<T>>>> {
+  template <typename DependentT = T,
+            std::enable_if_t<std::is_copy_constructible_v<DependentT>, int> = 0>
+  static T Convert(const T& digest) {
+    return digest;
+  }
+  template <typename DependentT = T,
+            std::enable_if_t<std::is_move_constructible_v<DependentT>, int> = 0>
+  static T Convert(T&& digest) {
+    return std::move(digest);
+  }
+};
+
+// Widening Big Endian conversions across fixed-width types
+// (`uint{8,16,32,64}_t`, `absl::uint128`, `std::array<Elem, size>` of those
+// types in Big Endian element order, and `std::array<char, size>`).
 template <typename From, typename To>
 struct DigestConverterImpl<
-    From, To, std::enable_if_t<std::is_constructible_v<To, From>>> {
-  template <
-      typename DependentFrom = From,
-      std::enable_if_t<!std::is_rvalue_reference_v<DependentFrom>, int> = 0>
+    From, To,
+    std::enable_if_t<std::conjunction_v<
+        std::negation<std::is_same<From, To>>,
+        digest_converter_internal::IsFixedWidthDigest<From>,
+        digest_converter_internal::IsFixedWidthDigest<To>,
+        digest_converter_internal::FixedWidthDigestFitsIn<From, To>>>> {
   static To Convert(const From& digest) {
-    return To(digest);
-  }
-  template <
-      typename DependentFrom = From,
-      std::enable_if_t<!std::is_lvalue_reference_v<DependentFrom>, int> = 0>
-  static To Convert(From&& digest) {
-    return To(std::forward<From>(digest));
+    if constexpr (digest_converter_internal::IsScalarUnsignedInt<From>::value &&
+                  digest_converter_internal::IsScalarUnsignedInt<To>::value) {
+      return To{digest};
+    } else {
+      constexpr size_t kFromSize =
+          digest_converter_internal::FixedWidthDigestTraits<From>::kSize;
+      constexpr size_t kToSize =
+          digest_converter_internal::FixedWidthDigestTraits<To>::kSize;
+      std::array<char, kToSize> buffer;
+      if constexpr (kFromSize < kToSize) {
+        std::memset(buffer.data(), 0, kToSize - kFromSize);
+      }
+      digest_converter_internal::FixedWidthDigestTraits<From>::WriteBigEndian(
+          digest, buffer.data() + (kToSize - kFromSize));
+      return digest_converter_internal::FixedWidthDigestTraits<
+          To>::ReadBigEndian(buffer.data());
+    }
   }
 };
 
-// `std::array<char, size>` can be converted to `std::string`.
-template <size_t size, typename To>
+// Fixed-width types (`uint{8,16,32,64}_t`, `absl::uint128`,
+// `std::array<Elem, size>` of those types in Big Endian element order, and
+// `std::array<char, size>`) can be converted to `std::string`, using Big
+// Endian.
+template <typename From>
 struct DigestConverterImpl<
-    std::array<char, size>, To,
-    std::enable_if_t<std::conjunction_v<
-        std::negation<std::is_constructible<To, std::array<char, size>>>,
-        HasDigestConverterImpl<std::string, To>>>> {
-  static To Convert(const std::array<char, size>& digest) {
-    return DigestConverterImpl<std::string, To>::Convert(
-        std::string(digest.data(), digest.size()));
-  }
-};
-
-// `uint32_t`, `uint64_t`, and `absl::uint128` can be converted to
-// `std::array<char, sizeof(T)>`, using Big Endian.
-
-template <typename To>
-struct DigestConverterImpl<
-    uint32_t, To,
-    std::enable_if_t<std::conjunction_v<
-        std::negation<std::is_constructible<To, uint32_t>>,
-        HasDigestConverterImpl<std::array<char, sizeof(uint32_t)>, To>>>> {
-  static To Convert(uint32_t digest) {
-    std::array<char, sizeof(uint32_t)> result;
-    riegeli::WriteBigEndian<uint32_t>(digest, result.data());
-    return DigestConverterImpl<std::array<char, sizeof(uint32_t)>, To>::Convert(
-        result);
-  }
-};
-
-template <typename To>
-struct DigestConverterImpl<
-    uint64_t, To,
-    std::enable_if_t<std::conjunction_v<
-        std::negation<std::is_constructible<To, uint64_t>>,
-        HasDigestConverterImpl<std::array<char, sizeof(uint64_t)>, To>>>> {
-  static To Convert(uint64_t digest) {
-    std::array<char, sizeof(uint64_t)> result;
-    riegeli::WriteBigEndian<uint64_t>(digest, result.data());
-    return DigestConverterImpl<std::array<char, sizeof(uint64_t)>, To>::Convert(
-        result);
-  }
-};
-
-template <typename To>
-struct DigestConverterImpl<
-    absl::uint128, To,
-    std::enable_if_t<std::conjunction_v<
-        std::negation<std::is_constructible<To, absl::uint128>>,
-        HasDigestConverterImpl<std::array<char, sizeof(absl::uint128)>, To>>>> {
-  static To Convert(absl::uint128 digest) {
-    std::array<char, sizeof(absl::uint128)> result;
-    riegeli::WriteBigEndian<absl::uint128>(digest, result.data());
-    return DigestConverterImpl<std::array<char, sizeof(absl::uint128)>,
-                               To>::Convert(result);
-  }
-};
-
-// `std::array<char, sizeof(T)>` can be converted to `uint32_t`, `uint64_t`,
-// and `absl::uint128`, using Big Endian.
-//
-// To prevent infinite recursion, further conversions using
-// `DigestConverterImpl` are not considered, only types which can be natively
-// explicitly converted.
-
-template <typename To>
-struct DigestConverterImpl<std::array<char, sizeof(uint32_t)>, To,
-                           std::enable_if_t<std::conjunction_v<
-                               std::negation<std::is_constructible<
-                                   To, std::array<char, sizeof(uint32_t)>>>,
-                               std::is_constructible<To, uint32_t>>>> {
-  static To Convert(std::array<char, sizeof(uint32_t)> digest) {
-    return To(riegeli::ReadBigEndian<uint32_t>(digest.data()));
-  }
-};
-
-template <typename To>
-struct DigestConverterImpl<std::array<char, sizeof(uint64_t)>, To,
-                           std::enable_if_t<std::conjunction_v<
-                               std::negation<std::is_constructible<
-                                   To, std::array<char, sizeof(uint64_t)>>>,
-                               std::is_constructible<To, uint64_t>>>> {
-  static To Convert(std::array<char, sizeof(uint64_t)> digest) {
-    return To(riegeli::ReadBigEndian<uint64_t>(digest.data()));
-  }
-};
-
-template <typename To>
-struct DigestConverterImpl<
-    std::array<char, sizeof(absl::uint128)>, To,
+    From, std::string,
     std::enable_if_t<
-        std::conjunction_v<std::negation<std::is_constructible<
-                               To, std::array<char, sizeof(absl::uint128)>>>,
-                           std::is_constructible<To, absl::uint128>>>> {
-  static To Convert(std::array<char, sizeof(absl::uint128)> digest) {
-    return To(riegeli::ReadBigEndian<absl::uint128>(digest.data()));
+        digest_converter_internal::IsFixedWidthDigest<From>::value>> {
+  static std::string Convert(const From& digest) {
+    std::string result(
+        digest_converter_internal::FixedWidthDigestTraits<From>::kSize, '\0');
+    digest_converter_internal::FixedWidthDigestTraits<From>::WriteBigEndian(
+        digest, result.data());
+    return result;
   }
 };
 
-// `std::array<uint64_t, size>` can be converted to
-// `std::array<char, size * sizeof(uint64_t)>`, using Big Endian.
-template <size_t size, typename To>
+// Classes implicitly convertible to `absl::string_view` or
+// `absl::Span<const char>` (such as `absl::string_view`, `absl::Span<char>`,
+// and `std::vector<char>`) can be converted to `std::string`.
+template <typename From>
 struct DigestConverterImpl<
-    std::array<uint64_t, size>, To,
+    From, std::string,
     std::enable_if_t<std::conjunction_v<
-        std::negation<std::is_constructible<To, std::array<uint64_t, size>>>,
-        HasDigestConverterImpl<std::array<char, size * sizeof(uint64_t)>,
-                               To>>>> {
-  static To Convert(const std::array<uint64_t, size>& digest) {
-    std::array<char, size * sizeof(uint64_t)> result;
-    riegeli::WriteBigEndians<uint64_t>(absl::MakeConstSpan(digest.data(), size),
-                                       result.data());
-    return DigestConverterImpl<std::array<char, size * sizeof(uint64_t)>,
-                               To>::Convert(result);
+        std::negation<std::is_same<From, std::string>>,
+        std::negation<digest_converter_internal::IsFixedWidthDigest<From>>,
+        std::is_class<From>,
+        std::disjunction<
+            std::is_convertible<const From&, absl::string_view>,
+            std::is_convertible<const From&, absl::Span<const char>>>>>> {
+  static std::string Convert(const From& digest) {
+    if constexpr (std::is_convertible_v<const From&, absl::string_view>) {
+      return std::string(absl::string_view(digest));
+    } else {
+      const absl::Span<const char> span = digest;
+      return std::string(span.data(), span.size());
+    }
   }
 };
 
-// `std::array<char, size * sizeof(uint64_t)>` can be converted to
-// `std::array<uint64_t, size>`, using Big Endian.
-//
-// To prevent infinite recursion, further conversions using
-// `DigestConverterImpl` are not considered, only types which can be natively
-// explicitly converted.
-template <size_t size, typename To>
-struct DigestConverterImpl<
-    std::array<char, size>, To,
-    std::enable_if_t<std::conjunction_v<
-        std::bool_constant<size % sizeof(uint64_t) == 0>,
-        std::negation<std::is_constructible<To, std::array<char, size>>>,
-        std::is_constructible<
-            To, std::array<uint64_t, size / sizeof(uint64_t)>>>>> {
-  static To Convert(const std::array<char, size>& digest) {
-    std::array<uint64_t, size / sizeof(uint64_t)> result;
-    riegeli::ReadBigEndians<uint64_t>(
-        digest.data(), absl::MakeSpan(result.data(), size / sizeof(uint64_t)));
-    return To(result);
-  }
-};
-
-// `DigestConverter<From, To>` extends `DigestConverterImpl<From, To>` with the
-// case of `To` being a reference.
+// `DigestConverter<From, To>` extends `DigestConverterImpl<From, To>` with
+// cv-qualification on `From` and `To` and with the case of `To` being a
+// reference.
 
 template <typename From, typename To, typename Enable = void>
 struct DigestConverter;
@@ -235,12 +261,13 @@ struct DigestConverter<
     From, To,
     std::enable_if_t<std::conjunction_v<
         std::negation<std::is_reference<To>>,
-        HasDigestConverterImpl<absl::remove_cvref_t<From>, To>>>>
-    : DigestConverterImpl<absl::remove_cvref_t<From>, To> {
+        digest_converter_internal::CanCallDigestConverterImpl<From, To>>>>
+    : DigestConverterImpl<absl::remove_cvref_t<From>, std::remove_cv_t<To>> {
   static_assert(
       std::is_convertible_v<
-          decltype(DigestConverterImpl<absl::remove_cvref_t<From>, To>::Convert(
-              std::declval<From>())),
+          decltype(DigestConverterImpl<
+                   absl::remove_cvref_t<From>,
+                   std::remove_cv_t<To>>::Convert(std::declval<From>())),
           To>,
       "DigestConverterImpl<From, To>::Convert() must return To");
 };
@@ -255,9 +282,9 @@ struct HasDigestConverter
                            std::is_lvalue_reference<From>,
                            std::is_convertible<std::remove_reference_t<From>*,
                                                std::remove_reference_t<To>*>>,
-          std::conjunction<
-              std::negation<std::is_reference<To>>,
-              HasDigestConverterImpl<absl::remove_cvref_t<From>, To>>> {};
+          std::conjunction<std::negation<std::is_reference<To>>,
+                           digest_converter_internal::
+                               CanCallDigestConverterImpl<From, To>>> {};
 
 // Converts a digest returned by `digest_function` to another supported type.
 //

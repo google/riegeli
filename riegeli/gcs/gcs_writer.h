@@ -45,7 +45,6 @@
 #include "riegeli/base/initializer.h"
 #include "riegeli/base/object.h"
 #include "riegeli/base/reset.h"
-#include "riegeli/base/string_ref.h"
 #include "riegeli/base/types.h"
 #include "riegeli/bytes/buffer_options.h"
 #include "riegeli/bytes/ostream_writer.h"
@@ -88,14 +87,14 @@ class GcsWriter
     // `UseResumableUploadSession()` is not supported.
     //
     // Default: `std::nullopt`.
-    Options& set_temp_object_name(StringInitializer temp_object_name) &
+    Options& set_temp_object_name(absl::string_view temp_object_name) &
         ABSL_ATTRIBUTE_LIFETIME_BOUND {
-      riegeli::Reset(temp_object_name_, std::move(temp_object_name));
+      temp_object_name_ = temp_object_name;
       return *this;
     }
-    Options&& set_temp_object_name(StringInitializer temp_object_name) &&
+    Options&& set_temp_object_name(absl::string_view temp_object_name) &&
         ABSL_ATTRIBUTE_LIFETIME_BOUND {
-      return std::move(set_temp_object_name(std::move(temp_object_name)));
+      return std::move(set_temp_object_name(temp_object_name));
     }
     std::optional<std::string>& temp_object_name()
         ABSL_ATTRIBUTE_LIFETIME_BOUND {

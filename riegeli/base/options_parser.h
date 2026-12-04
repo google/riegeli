@@ -29,7 +29,6 @@
 #include "absl/strings/string_view.h"
 #include "riegeli/base/initializer.h"
 #include "riegeli/base/object.h"
-#include "riegeli/base/string_ref.h"
 
 namespace riegeli {
 
@@ -103,9 +102,9 @@ class ValueParser : public Object {
   //
   // Multiple occurrences of the same option are always invalid and do not have
   // to be explicitly checked with `FailIfSeen()`.
-  static Function FailIfSeen(StringInitializer key);
+  static Function FailIfSeen(absl::string_view key);
   template <typename... Keys, std::enable_if_t<(sizeof...(Keys) > 0), int> = 0>
-  static Function FailIfSeen(StringInitializer key, Keys&&... keys);
+  static Function FailIfSeen(absl::string_view key, Keys&&... keys);
 
   // Value parser which reports a conflict if an any option was seen before this
   // option.
@@ -154,7 +153,7 @@ class OptionsParser : public Object {
   //
   // The value parser may be implemented explicitly (e.g. as a lambda)
   // or returned by one of functions below (called on this `OptionsParser`).
-  void AddOption(StringInitializer key,
+  void AddOption(absl::string_view key,
                  Initializer<ValueParser::Function> function);
 
   // Parses options from text. Valid options must have been registered with
@@ -178,9 +177,9 @@ class OptionsParser : public Object {
   friend class ValueParser;
 
   struct Option {
-    explicit Option(StringInitializer key,
+    explicit Option(absl::string_view key,
                     Initializer<ValueParser::Function> function)
-        : key(std::move(key)), function(std::move(function)) {}
+        : key(key), function(std::move(function)) {}
 
     std::string key;
     ValueParser::Function function;
@@ -240,15 +239,14 @@ ValueParser::Function ValueParser::And(Initializer<Function> function1,
 }
 
 template <typename... Keys, std::enable_if_t<(sizeof...(Keys) > 0), int>>
-ValueParser::Function ValueParser::FailIfSeen(StringInitializer key,
+ValueParser::Function ValueParser::FailIfSeen(absl::string_view key,
                                               Keys&&... keys) {
-  return And(FailIfSeen(std::move(key)),
-             FailIfSeen(std::forward<Keys>(keys)...));
+  return And(FailIfSeen(key), FailIfSeen(std::forward<Keys>(keys)...));
 }
 
 inline void OptionsParser::AddOption(
-    StringInitializer key, Initializer<ValueParser::Function> function) {
-  options_.emplace_back(std::move(key), std::move(function));
+    absl::string_view key, Initializer<ValueParser::Function> function) {
+  options_.emplace_back(key, std::move(function));
   ABSL_DCHECK(std::none_of(
       options_.cbegin(), options_.cend() - 1,
       [&](const Option& option) { return option.key == options_.back().key; }))

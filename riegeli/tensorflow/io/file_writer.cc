@@ -35,12 +35,10 @@
 #include "riegeli/base/chain.h"
 #include "riegeli/base/external_ref.h"
 #include "riegeli/base/object.h"
-#include "riegeli/base/reset.h"
 #include "riegeli/base/shared_buffer.h"
 #include "riegeli/base/status.h"
 #include "riegeli/base/types.h"
 #include "riegeli/bytes/buffer_options.h"
-#include "riegeli/bytes/path_ref.h"
 #include "riegeli/bytes/reader.h"
 #include "riegeli/bytes/writer.h"
 #include "riegeli/tensorflow/io/file_reader.h"
@@ -63,8 +61,8 @@ bool FileWriterBase::InitializeFilename(tsl::WritableFile* dest) {
   return InitializeFilename(filename);
 }
 
-bool FileWriterBase::InitializeFilename(PathInitializer filename) {
-  riegeli::Reset(filename_, std::move(filename));
+bool FileWriterBase::InitializeFilename(absl::string_view filename) {
+  filename_ = filename;
   if (const absl::Status status =
           env_->GetFileSystemForFile(filename_, &file_system_);
       ABSL_PREDICT_FALSE(!status.ok())) {

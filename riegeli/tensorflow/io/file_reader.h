@@ -40,7 +40,6 @@
 #include "riegeli/base/sized_shared_buffer.h"
 #include "riegeli/base/types.h"
 #include "riegeli/bytes/buffer_options.h"
-#include "riegeli/bytes/path_ref.h"
 #include "riegeli/bytes/reader.h"
 #include "tensorflow/compiler/xla/tsl/platform/env.h"
 #include "tensorflow/compiler/xla/tsl/platform/file_system.h"
@@ -152,7 +151,7 @@ class FileReaderBase : public Reader {
   void Reset(BufferOptions buffer_options, tsl::Env* env, bool growing_source);
   void Initialize(tsl::RandomAccessFile* src, Position initial_pos);
   bool InitializeFilename(tsl::RandomAccessFile* src);
-  bool InitializeFilename(PathInitializer filename);
+  bool InitializeFilename(absl::string_view filename);
   std::unique_ptr<tsl::RandomAccessFile> OpenFile();
   void InitializePos(Position initial_pos);
 
@@ -217,7 +216,7 @@ class FileReaderBase : public Reader {
   // Precondition: `length > 0`
   bool CopyUsingPush(Position length, tsl::RandomAccessFile* src, Writer& dest);
 
-  std::string filename_{kDefaultFilename};
+  std::string filename_ = "<none>";
   // Invariant: if `is_open()` then `env_ != nullptr`
   tsl::Env* env_ = nullptr;
   tsl::FileSystem* file_system_ = nullptr;
@@ -264,7 +263,7 @@ class FileReader : public FileReaderBase {
   // Opens a `tsl::RandomAccessFile` for reading.
   //
   // If opening the file fails, `FileReader` will be failed and closed.
-  explicit FileReader(PathInitializer filename,
+  explicit FileReader(absl::string_view filename,
                       const Options& options = Options());
 
   FileReader(FileReader&& that) = default;
@@ -276,7 +275,7 @@ class FileReader : public FileReaderBase {
   ABSL_ATTRIBUTE_REINITIALIZES void Reset(Initializer<Src> src,
                                           const Options& options = Options());
   ABSL_ATTRIBUTE_REINITIALIZES
-  void Reset(PathInitializer filename, const Options& options = Options());
+  void Reset(absl::string_view filename, const Options& options = Options());
 
   // Returns the object providing and possibly owning the
   // `tsl::RandomAccessFile` being read from. If the
@@ -296,7 +295,7 @@ class FileReader : public FileReaderBase {
 
  private:
   using FileReaderBase::Initialize;
-  void Initialize(PathInitializer filename, const Options& options);
+  void Initialize(absl::string_view filename, const Options& options);
 
   // The object providing and possibly owning the
   // `tsl::RandomAccessFile` being read from.
@@ -308,7 +307,7 @@ template <typename Src>
 explicit FileReader(Src&& src, const FileReaderBase::Options& options =
                                    FileReaderBase::Options())
     -> FileReader<std::conditional_t<
-        std::is_convertible_v<Src&&, PathInitializer>,
+        std::is_convertible_v<Src&&, absl::string_view>,
         std::unique_ptr<tsl::RandomAccessFile>, TargetT<Src>>>;
 
 // Implementation details follow.
@@ -321,7 +320,7 @@ inline FileReaderBase::FileReaderBase(BufferOptions buffer_options,
 
 inline FileReaderBase::FileReaderBase(FileReaderBase&& that) noexcept
     : Reader(static_cast<Reader&&>(that)),
-      filename_(std::exchange(that.filename_, std::string(kDefaultFilename))),
+      filename_(std::exchange(that.filename_, "<none>")),
       env_(that.env_),
       file_system_(that.file_system_),
       growing_source_(that.growing_source_),
@@ -331,7 +330,7 @@ inline FileReaderBase::FileReaderBase(FileReaderBase&& that) noexcept
 inline FileReaderBase& FileReaderBase::operator=(
     FileReaderBase&& that) noexcept {
   Reader::operator=(static_cast<Reader&&>(that));
-  filename_ = std::exchange(that.filename_, std::string(kDefaultFilename));
+  filename_ = std::exchange(that.filename_, "<none>");
   env_ = that.env_;
   file_system_ = that.file_system_;
   growing_source_ = that.growing_source_;
@@ -342,7 +341,7 @@ inline FileReaderBase& FileReaderBase::operator=(
 
 inline void FileReaderBase::Reset(Closed) {
   Reader::Reset(kClosed);
-  filename_ = std::string(kDefaultFilename);
+  filename_ = "<none>";
   env_ = nullptr;
   file_system_ = nullptr;
   growing_source_ = false;
@@ -378,11 +377,11 @@ inline FileReader<Src>::FileReader(Initializer<Src> src, const Options& options)
 }
 
 template <typename Src>
-inline FileReader<Src>::FileReader(PathInitializer filename,
+inline FileReader<Src>::FileReader(absl::string_view filename,
                                    const Options& options)
     : FileReaderBase(options.buffer_options(), options.env(),
                      options.growing_source()) {
-  Initialize(std::move(filename), options);
+  Initialize(filename, options);
 }
 
 template <typename Src>
@@ -401,17 +400,17 @@ inline void FileReader<Src>::Reset(Initializer<Src> src,
 }
 
 template <typename Src>
-inline void FileReader<Src>::Reset(PathInitializer filename,
+inline void FileReader<Src>::Reset(absl::string_view filename,
                                    const Options& options) {
   FileReaderBase::Reset(options.buffer_options(), options.env(),
                         options.growing_source());
-  Initialize(std::move(filename), options);
+  Initialize(filename, options);
 }
 
 template <typename Src>
-inline void FileReader<Src>::Initialize(PathInitializer filename,
+inline void FileReader<Src>::Initialize(absl::string_view filename,
                                         const Options& options) {
-  if (ABSL_PREDICT_FALSE(!InitializeFilename(std::move(filename)))) return;
+  if (ABSL_PREDICT_FALSE(!InitializeFilename(filename))) return;
   std::unique_ptr<tsl::RandomAccessFile> src = OpenFile();
   if (ABSL_PREDICT_FALSE(src == nullptr)) return;
   src_.Reset(riegeli::Maker(src.release()));

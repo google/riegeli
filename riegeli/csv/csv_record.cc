@@ -39,7 +39,6 @@
 #include "riegeli/base/arithmetic.h"
 #include "riegeli/base/maker.h"
 #include "riegeli/base/shared_ptr.h"
-#include "riegeli/base/string_ref.h"
 #include "riegeli/bytes/ostream_writer.h"
 #include "riegeli/bytes/string_writer.h"
 #include "riegeli/bytes/writer.h"
@@ -216,20 +215,19 @@ void CsvHeader::Reserve(size_t size) {
   payload_->name_to_index.reserve(size);
 }
 
-void CsvHeader::Add(StringInitializer name) {
-  const absl::Status status = TryAdd(std::move(name));
+void CsvHeader::Add(absl::string_view name) {
+  const absl::Status status = TryAdd(name);
   ABSL_CHECK_OK(status) << "Failed precondition of CsvHeader::Add()";
 }
 
-absl::Status CsvHeader::TryAdd(StringInitializer name) {
+absl::Status CsvHeader::TryAdd(absl::string_view name) {
   EnsureUnique();
-  std::string name_string = std::move(name);
   const size_t index = payload_->index_to_name.size();
   const std::pair<absl::flat_hash_map<std::string, size_t>::iterator, bool>
       insert_result = payload_->normalizer == nullptr
-                          ? payload_->name_to_index.emplace(name_string, index)
+                          ? payload_->name_to_index.emplace(name, index)
                           : payload_->name_to_index.emplace(
-                                payload_->normalizer(name_string), index);
+                                payload_->normalizer(name), index);
   if (ABSL_PREDICT_FALSE(!insert_result.second)) {
     ABSL_DCHECK(!empty())
         << "It should not have been needed to ensure that an empty CsvHeader "
@@ -237,11 +235,11 @@ absl::Status CsvHeader::TryAdd(StringInitializer name) {
            "only if some fields were already present";
     StringWriter<std::string> message;
     message.Write("Duplicate field name: ");
-    csv_internal::WriteDebugQuotedIfNeeded(name_string, message);
+    csv_internal::WriteDebugQuotedIfNeeded(name, message);
     message.Close();
     return absl::FailedPreconditionError(message.dest());
   }
-  payload_->index_to_name.push_back(std::move(name_string));
+  payload_->index_to_name.emplace_back(name);
   return absl::OkStatus();
 }
 

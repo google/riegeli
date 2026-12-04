@@ -19,12 +19,12 @@
 // IWYU pragma: private, include "riegeli/zlib/zlib_writer.h"
 
 #include <string>
+#include <type_traits>
 #include <utility>
 
 #include "absl/base/attributes.h"
 #include "absl/strings/string_view.h"
-#include "riegeli/base/bytes_ref.h"
-#include "riegeli/base/initializer.h"
+#include "riegeli/base/maker.h"
 #include "riegeli/base/shared_ptr.h"
 
 namespace riegeli {
@@ -59,10 +59,22 @@ class ZlibDictionary {
 
   // Sets a dictionary (data which should contain sequences that are commonly
   // seen in the data being compressed).
-  ZlibDictionary& set_data(BytesInitializer data) &
+  //
+  // `std::string&&` is accepted with a template to avoid implicit conversions
+  // to `std::string` which can be ambiguous against `absl::string_view`
+  // (e.g. `const char*`).
+  ZlibDictionary& set_data(absl::string_view data) &
       ABSL_ATTRIBUTE_LIFETIME_BOUND;
-  ZlibDictionary&& set_data(BytesInitializer data) &&
+  template <typename Src,
+            std::enable_if_t<std::is_same_v<Src, std::string>, int> = 0>
+      ZlibDictionary& set_data(Src&& data) & ABSL_ATTRIBUTE_LIFETIME_BOUND;
+  ZlibDictionary&& set_data(absl::string_view data) &&
       ABSL_ATTRIBUTE_LIFETIME_BOUND {
+    return std::move(set_data(data));
+  }
+  template <typename Src,
+            std::enable_if_t<std::is_same_v<Src, std::string>, int> = 0>
+      ZlibDictionary&& set_data(Src&& data) && ABSL_ATTRIBUTE_LIFETIME_BOUND {
     return std::move(set_data(std::move(data)));
   }
 
@@ -97,7 +109,15 @@ inline ZlibDictionary& ZlibDictionary::Reset() & ABSL_ATTRIBUTE_LIFETIME_BOUND {
   return *this;
 }
 
-inline ZlibDictionary& ZlibDictionary::set_data(BytesInitializer data) &
+inline ZlibDictionary& ZlibDictionary::set_data(absl::string_view data) &
+    ABSL_ATTRIBUTE_LIFETIME_BOUND {
+  owned_data_.Reset(riegeli::Maker(data));
+  data_ = *owned_data_;
+  return *this;
+}
+
+template <typename Src, std::enable_if_t<std::is_same_v<Src, std::string>, int>>
+    inline ZlibDictionary& ZlibDictionary::set_data(Src&& data) &
     ABSL_ATTRIBUTE_LIFETIME_BOUND {
   owned_data_.Reset(std::move(data));
   data_ = *owned_data_;

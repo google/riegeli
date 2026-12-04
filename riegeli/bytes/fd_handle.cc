@@ -30,9 +30,6 @@
 #endif
 
 #include <cerrno>
-#ifndef _WIN32
-#include <utility>
-#endif
 
 #include "absl/base/optimization.h"
 #include "absl/status/status.h"
@@ -40,7 +37,6 @@
 #include "absl/strings/string_view.h"
 #include "riegeli/base/status.h"
 #include "riegeli/base/type_erased_ref.h"
-#include "riegeli/bytes/path_ref.h"
 #ifdef _WIN32
 #include "riegeli/bytes/unicode.h"
 #endif
@@ -59,16 +55,16 @@ int FdHandle::GetMethodDefault(TypeErasedRef /*target*/) { return -1; }
 bool FdHandle::IsOwningMethodDefault(TypeErasedRef /*target*/) { return false; }
 
 absl::string_view FdHandle::FilenameMethodDefault(TypeErasedRef /*target*/) {
-  return kDefaultFilename;
+  return "<none>";
 }
 
 absl::Status FdHandle::CloseMethodDefault(TypeErasedRef /*target*/) {
   return absl::OkStatus();
 }
 
-absl::Status OwnedFd::Open(PathInitializer filename, int mode,
+absl::Status OwnedFd::Open(absl::string_view filename, int mode,
                            Permissions permissions) {
-  Reset(-1, std::move(filename));
+  Reset(-1, filename);
 #ifndef _WIN32
 again:
   const int fd = open(c_filename(), mode, permissions);
@@ -97,15 +93,15 @@ again:
 }
 
 #ifndef _WIN32
-absl::Status OwnedFd::OpenAt(UnownedFd dir_fd, PathRef filename, int mode,
-                             Permissions permissions) {
+absl::Status OwnedFd::OpenAt(UnownedFd dir_fd, absl::string_view filename,
+                             int mode, Permissions permissions) {
   absl::string_view dir_filename;
   absl::string_view separator;
   if (dir_fd != AT_FDCWD && (filename.empty() || filename.front() != '/')) {
     dir_filename = dir_fd.filename();
     if (!dir_filename.empty() && dir_filename.back() != '/') separator = "/";
   }
-  Reset(-1, absl::StrCat(dir_filename, separator, absl::string_view(filename)));
+  Reset(-1, absl::StrCat(dir_filename, separator, filename));
 
 again:
   const int fd = openat(dir_fd.get(),

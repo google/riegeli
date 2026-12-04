@@ -37,7 +37,6 @@
 #include "absl/strings/string_view.h"
 #include "absl/types/span.h"
 #include "riegeli/base/arithmetic.h"
-#include "riegeli/base/bytes_ref.h"
 #include "riegeli/base/chain_base.h"
 #include "riegeli/base/compare.h"
 #include "riegeli/base/external_data.h"
@@ -443,7 +442,7 @@ void RiegeliDumpStructure(const std::string* self, std::ostream& dest);
 template <typename T>
 struct Chain::ExternalMethodsFor {
   // Creates an external block containing an external object constructed from
-  // `object`, and sets block data to `BytesRef(new_object)`.
+  // `object`, and sets block data to `absl::string_view(new_object)`.
   static IntrusiveSharedPtr<RawBlock> NewBlock(Initializer<T> object);
 
   // Creates an external block containing an external object constructed from
@@ -512,7 +511,7 @@ template <typename T>
 inline Chain::RawBlock::RawBlock(Initializer<T> object) {
   external_.methods = &ExternalMethodsFor<T>::kMethods;
   new (&unchecked_external_object<T>()) T(std::move(object));
-  substr_ = absl::string_view(BytesRef(unchecked_external_object<T>()));
+  substr_ = unchecked_external_object<T>();
   ABSL_DCHECK(is_external()) << "A RawBlock with allocated_end_ == nullptr "
                                 "should be considered external";
 }
@@ -815,11 +814,12 @@ inline Chain::BlockIterator::reference Chain::BlockIterator::operator[](
   return *(*this + n);
 }
 
-template <typename T,
-          std::enable_if_t<
-              std::conjunction_v<NotSameRef<Chain::Block, TargetT<T>>,
-                                 std::is_convertible<TargetT<T>, BytesRef>>,
-              int>>
+template <
+    typename T,
+    std::enable_if_t<
+        std::conjunction_v<NotSameRef<Chain::Block, TargetT<T>>,
+                           std::is_convertible<TargetT<T>, absl::string_view>>,
+        int>>
 inline Chain::Block::Block(T&& object)
     : block_(
           ExternalMethodsFor<TargetT<T>>::NewBlock(std::forward<T>(object))) {}
@@ -928,7 +928,7 @@ constexpr size_t Chain::kExternalAllocatedSize() {
   return RawBlock::kExternalAllocatedSize<T>();
 }
 
-inline Chain::Chain(BytesRef src) { Initialize(absl::string_view(src)); }
+inline Chain::Chain(absl::string_view src) { Initialize(src); }
 
 inline Chain::Chain(ExternalRef src) { std::move(src).InitializeTo(*this); }
 

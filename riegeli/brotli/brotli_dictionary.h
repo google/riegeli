@@ -33,7 +33,6 @@
 #include "absl/types/span.h"
 #include "brotli/encode.h"
 #include "brotli/shared_dictionary.h"
-#include "riegeli/base/bytes_ref.h"
 #include "riegeli/base/maker.h"
 #include "riegeli/base/shared_ptr.h"
 
@@ -90,10 +89,22 @@ class BrotliDictionary {
 
   // Adds a raw chunk (data which should contain sequences that are commonly
   // seen in the data being compressed). Up to `kMaxRawChunks` can be added.
-  BrotliDictionary& add_raw(BytesInitializer data) &
+  //
+  // `std::string&&` is accepted with a template to avoid implicit conversions
+  // to `std::string` which can be ambiguous against `absl::string_view`
+  // (e.g. `const char*`).
+  BrotliDictionary& add_raw(absl::string_view data) &
       ABSL_ATTRIBUTE_LIFETIME_BOUND;
-  BrotliDictionary&& add_raw(BytesInitializer data) &&
+  template <typename Src,
+            std::enable_if_t<std::is_same_v<Src, std::string>, int> = 0>
+      BrotliDictionary& add_raw(Src&& data) & ABSL_ATTRIBUTE_LIFETIME_BOUND;
+  BrotliDictionary&& add_raw(absl::string_view data) &&
       ABSL_ATTRIBUTE_LIFETIME_BOUND {
+    return std::move(add_raw(data));
+  }
+  template <typename Src,
+            std::enable_if_t<std::is_same_v<Src, std::string>, int> = 0>
+      BrotliDictionary&& add_raw(Src&& data) && ABSL_ATTRIBUTE_LIFETIME_BOUND {
     return std::move(add_raw(std::move(data)));
   }
 
@@ -110,9 +121,23 @@ class BrotliDictionary {
   }
 
   // Sets a serialized chunk (prepared by shared_brotli_encode_dictionary tool).
-  BrotliDictionary& set_serialized(BytesInitializer data) &
+  //
+  // `std::string&&` is accepted with a template to avoid implicit conversions
+  // to `std::string` which can be ambiguous against `absl::string_view`
+  // (e.g. `const char*`).
+  BrotliDictionary& set_serialized(absl::string_view data) &
       ABSL_ATTRIBUTE_LIFETIME_BOUND;
-  BrotliDictionary&& set_serialized(BytesInitializer data) &&
+  template <typename Src,
+            std::enable_if_t<std::is_same_v<Src, std::string>, int> = 0>
+      BrotliDictionary& set_serialized(Src&& data) &
+      ABSL_ATTRIBUTE_LIFETIME_BOUND;
+  BrotliDictionary&& set_serialized(absl::string_view data) &&
+      ABSL_ATTRIBUTE_LIFETIME_BOUND {
+    return std::move(set_serialized(data));
+  }
+  template <typename Src,
+            std::enable_if_t<std::is_same_v<Src, std::string>, int> = 0>
+      BrotliDictionary&& set_serialized(Src&& data) &&
       ABSL_ATTRIBUTE_LIFETIME_BOUND {
     return std::move(set_serialized(std::move(data)));
   }
@@ -172,7 +197,12 @@ class BrotliDictionary {
 class BrotliDictionary::Chunk {
  public:
   // Owns a copy of `data`.
-  explicit Chunk(Type type, BytesInitializer data,
+  explicit Chunk(Type type, absl::string_view data,
+                 std::integral_constant<Ownership, Ownership::kCopied>)
+      : type_(type), owned_data_(data), data_(owned_data_) {}
+  template <typename Src,
+            std::enable_if_t<std::is_same_v<Src, std::string>, int> = 0>
+  explicit Chunk(Type type, Src&& data,
                  std::integral_constant<Ownership, Ownership::kCopied>)
       : type_(type), owned_data_(std::move(data)), data_(owned_data_) {}
 
@@ -247,7 +277,16 @@ inline BrotliDictionary& BrotliDictionary::Reset() &
   return *this;
 }
 
-inline BrotliDictionary& BrotliDictionary::add_raw(BytesInitializer data) &
+inline BrotliDictionary& BrotliDictionary::add_raw(absl::string_view data) &
+    ABSL_ATTRIBUTE_LIFETIME_BOUND {
+  chunks_.emplace_back(
+      riegeli::Maker(Type::kRaw, data,
+                     std::integral_constant<Ownership, Ownership::kCopied>()));
+  return *this;
+}
+
+template <typename Src, std::enable_if_t<std::is_same_v<Src, std::string>, int>>
+    inline BrotliDictionary& BrotliDictionary::add_raw(Src&& data) &
     ABSL_ATTRIBUTE_LIFETIME_BOUND {
   chunks_.emplace_back(
       riegeli::Maker(Type::kRaw, std::move(data),
@@ -265,7 +304,17 @@ inline BrotliDictionary& BrotliDictionary::add_raw_unowned(
 }
 
 inline BrotliDictionary& BrotliDictionary::set_serialized(
-    BytesInitializer data) &
+    absl::string_view data) &
+    ABSL_ATTRIBUTE_LIFETIME_BOUND {
+  Reset();
+  chunks_.emplace_back(
+      riegeli::Maker(Type::kSerialized, data,
+                     std::integral_constant<Ownership, Ownership::kCopied>()));
+  return *this;
+}
+
+template <typename Src, std::enable_if_t<std::is_same_v<Src, std::string>, int>>
+    inline BrotliDictionary& BrotliDictionary::set_serialized(Src&& data) &
     ABSL_ATTRIBUTE_LIFETIME_BOUND {
   Reset();
   chunks_.emplace_back(

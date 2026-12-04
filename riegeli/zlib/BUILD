@@ -17,7 +17,6 @@ cc_library(
     deps = [
         ":zlib_error",
         "//riegeli/base:arithmetic",
-        "//riegeli/base:bytes_ref",
         "//riegeli/base:dependency",
         "//riegeli/base:initializer",
         "//riegeli/base:object",
@@ -49,7 +48,6 @@ cc_library(
         ":zlib_error",
         ":zlib_reader",
         "//riegeli/base:arithmetic",
-        "//riegeli/base:bytes_ref",
         "//riegeli/base:compare",
         "//riegeli/base:dependency",
         "//riegeli/base:initializer",

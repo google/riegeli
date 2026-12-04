@@ -26,7 +26,6 @@
 #include "absl/strings/cord.h"
 #include "absl/strings/string_view.h"
 #include "google/protobuf/message_lite.h"
-#include "riegeli/base/bytes_ref.h"
 #include "riegeli/base/chain.h"
 #include "riegeli/base/external_ref.h"
 #include "riegeli/base/object.h"
@@ -58,7 +57,7 @@ class ChunkEncoder : public Object {
   bool AddRecord(const google::protobuf::MessageLite& record);
   virtual bool AddRecord(const google::protobuf::MessageLite& record,
                          SerializeMessageOptions serialize_options);
-  virtual bool AddRecord(BytesRef record) = 0;
+  virtual bool AddRecord(absl::string_view record) = 0;
   ABSL_ATTRIBUTE_ALWAYS_INLINE bool AddRecord(const char* record) {
     return AddRecord(absl::string_view(record));
   }

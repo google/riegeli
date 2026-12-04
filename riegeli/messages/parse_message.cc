@@ -34,7 +34,6 @@
 #include "google/protobuf/message_lite.h"
 #include "riegeli/base/arithmetic.h"
 #include "riegeli/base/buffering.h"
-#include "riegeli/base/bytes_ref.h"
 #include "riegeli/base/chain.h"
 #include "riegeli/base/types.h"
 #include "riegeli/bytes/chain_reader.h"
@@ -212,7 +211,8 @@ absl::Status ParseLengthPrefixedMessage(LimitingReaderBase& src,
   return ParseLengthPrefixedMessageImpl(src, dest, options);
 }
 
-absl::Status ParseMessage(BytesRef src, google::protobuf::MessageLite& dest,
+absl::Status ParseMessage(absl::string_view src,
+                          google::protobuf::MessageLite& dest,
                           ParseMessageOptions options) {
   bool parse_ok;
   if (ABSL_PREDICT_FALSE(src.size() >

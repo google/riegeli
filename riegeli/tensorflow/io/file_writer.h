@@ -41,7 +41,6 @@
 #include "riegeli/base/shared_buffer.h"
 #include "riegeli/base/types.h"
 #include "riegeli/bytes/buffer_options.h"
-#include "riegeli/bytes/path_ref.h"
 #include "riegeli/bytes/writer.h"
 #include "tensorflow/compiler/xla/tsl/platform/env.h"
 #include "tensorflow/compiler/xla/tsl/platform/file_system.h"
@@ -130,7 +129,7 @@ class FileWriterBase : public Writer {
   void Reset(BufferOptions buffer_options, tsl::Env* env);
   void Initialize(tsl::WritableFile* dest);
   bool InitializeFilename(tsl::WritableFile* dest);
-  bool InitializeFilename(PathInitializer filename);
+  bool InitializeFilename(absl::string_view filename);
   std::unique_ptr<tsl::WritableFile> OpenFile(bool append);
   void InitializePos(tsl::WritableFile* dest);
   ABSL_ATTRIBUTE_COLD bool FailOperation(const absl::Status& status,
@@ -168,7 +167,7 @@ class FileWriterBase : public Writer {
   bool WriteInternal(absl::string_view src);
   bool WriteInternal(const absl::Cord& src);
 
-  std::string filename_{kDefaultFilename};
+  std::string filename_ = "<none>";
   // Invariant: if `is_open()` then `env_ != nullptr`
   tsl::Env* env_ = nullptr;
   tsl::FileSystem* file_system_ = nullptr;
@@ -213,7 +212,7 @@ class FileWriter : public FileWriterBase {
   // Opens a `tsl::WritableFile` for writing.
   //
   // If opening the file fails, `FileWriter` will be failed and closed.
-  explicit FileWriter(PathInitializer filename,
+  explicit FileWriter(absl::string_view filename,
                       const Options& options = Options());
 
   FileWriter(FileWriter&& that) = default;
@@ -225,7 +224,7 @@ class FileWriter : public FileWriterBase {
   ABSL_ATTRIBUTE_REINITIALIZES void Reset(Initializer<Dest> dest,
                                           const Options& options = Options());
   ABSL_ATTRIBUTE_REINITIALIZES
-  void Reset(PathInitializer filename, const Options& options = Options());
+  void Reset(absl::string_view filename, const Options& options = Options());
 
   // Returns the object providing and possibly owning the
   // `tsl::WritableFile` being written to. Unchanged by `Close()`.
@@ -243,7 +242,7 @@ class FileWriter : public FileWriterBase {
 
  private:
   using FileWriterBase::Initialize;
-  void Initialize(PathInitializer filename, const Options& options);
+  void Initialize(absl::string_view filename, const Options& options);
 
   // The object providing and possibly owning the `tsl::WritableFile`
   // being written to.
@@ -255,7 +254,7 @@ template <typename Dest>
 explicit FileWriter(Dest&& dest, const FileWriterBase::Options& options =
                                      FileWriterBase::Options())
     -> FileWriter<
-        std::conditional_t<std::is_convertible_v<Dest&&, PathInitializer>,
+        std::conditional_t<std::is_convertible_v<Dest&&, absl::string_view>,
                            std::unique_ptr<tsl::WritableFile>, TargetT<Dest>>>;
 
 // Implementation details follow.
@@ -267,7 +266,7 @@ inline FileWriterBase::FileWriterBase(BufferOptions buffer_options,
 
 inline FileWriterBase::FileWriterBase(FileWriterBase&& that) noexcept
     : Writer(static_cast<Writer&&>(that)),
-      filename_(std::exchange(that.filename_, std::string(kDefaultFilename))),
+      filename_(std::exchange(that.filename_, "<none>")),
       env_(that.env_),
       file_system_(that.file_system_),
       buffer_sizer_(that.buffer_sizer_),
@@ -277,7 +276,7 @@ inline FileWriterBase::FileWriterBase(FileWriterBase&& that) noexcept
 inline FileWriterBase& FileWriterBase::operator=(
     FileWriterBase&& that) noexcept {
   Writer::operator=(static_cast<Writer&&>(that));
-  filename_ = std::exchange(that.filename_, std::string(kDefaultFilename));
+  filename_ = std::exchange(that.filename_, "<none>");
   env_ = that.env_;
   file_system_ = that.file_system_;
   buffer_sizer_ = that.buffer_sizer_;
@@ -288,7 +287,7 @@ inline FileWriterBase& FileWriterBase::operator=(
 
 inline void FileWriterBase::Reset(Closed) {
   Writer::Reset(kClosed);
-  filename_ = std::string(kDefaultFilename);
+  filename_ = "<none>";
   env_ = nullptr;
   file_system_ = nullptr;
   buffer_sizer_.Reset();
@@ -321,10 +320,10 @@ inline FileWriter<Dest>::FileWriter(Initializer<Dest> dest,
 }
 
 template <typename Dest>
-inline FileWriter<Dest>::FileWriter(PathInitializer filename,
+inline FileWriter<Dest>::FileWriter(absl::string_view filename,
                                     const Options& options)
     : FileWriterBase(options.buffer_options(), options.env()) {
-  Initialize(std::move(filename), options);
+  Initialize(filename, options);
 }
 
 template <typename Dest>
@@ -342,16 +341,16 @@ inline void FileWriter<Dest>::Reset(Initializer<Dest> dest,
 }
 
 template <typename Dest>
-inline void FileWriter<Dest>::Reset(PathInitializer filename,
+inline void FileWriter<Dest>::Reset(absl::string_view filename,
                                     const Options& options) {
   FileWriterBase::Reset(options.buffer_options(), options.env());
-  Initialize(std::move(filename), options);
+  Initialize(filename, options);
 }
 
 template <typename Dest>
-inline void FileWriter<Dest>::Initialize(PathInitializer filename,
+inline void FileWriter<Dest>::Initialize(absl::string_view filename,
                                          const Options& options) {
-  if (ABSL_PREDICT_FALSE(!InitializeFilename(std::move(filename)))) return;
+  if (ABSL_PREDICT_FALSE(!InitializeFilename(filename))) return;
   std::unique_ptr<tsl::WritableFile> dest = OpenFile(options.append());
   if (ABSL_PREDICT_FALSE(dest == nullptr)) return;
   dest_.Reset(riegeli::Maker(dest.release()));

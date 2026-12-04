@@ -24,7 +24,6 @@
 #include "absl/strings/has_absl_stringify.h"
 #include "absl/strings/string_view.h"
 #include "riegeli/base/byte_fill.h"
-#include "riegeli/base/bytes_ref.h"
 #include "riegeli/base/chain.h"
 #include "riegeli/base/types.h"
 #include "riegeli/bytes/write_int_internal.h"
@@ -58,12 +57,12 @@ struct HasRiegeliStringifiedSize<
 // found via ADL. A function returning `void` is treated as absent.
 //
 // There is no need to define `RiegeliStringifiedSize()` for types convertible
-// to `BytesRef`, even if they support `AbslStringify()`.
+// to `absl::string_view`, even if they support `AbslStringify()`.
 inline Position StringifiedSize(char /*src*/) { return 1; }
 #if __cpp_char8_t
 inline Position StringifiedSize(char8_t /*src*/) { return 1; }
 #endif
-inline Position StringifiedSize(BytesRef src) { return src.size(); }
+inline Position StringifiedSize(absl::string_view src) { return src.size(); }
 ABSL_ATTRIBUTE_ALWAYS_INLINE inline Position StringifiedSize(const char* src) {
   return absl::string_view(src).size();
 }
@@ -114,7 +113,7 @@ template <
     std::enable_if_t<
         std::conjunction_v<
             absl::HasAbslStringify<Src>,
-            std::negation<std::is_convertible<const Src&, BytesRef>>,
+            std::negation<std::is_convertible<const Src&, absl::string_view>>,
             std::negation<std::is_convertible<const Src&, const Chain&>>,
             std::negation<std::is_convertible<const Src&, const absl::Cord&>>,
             std::negation<std::is_convertible<const Src&, ByteFill>>>,

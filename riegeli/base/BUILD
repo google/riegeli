@@ -229,55 +229,6 @@ cc_library(
     deps = ["@com_google_absl//absl/base:nullability"],
 )
 
-# TODO: Migrate to absl::string_view.
-cc_library(
-    name = "string_ref",
-    hdrs = ["string_ref.h"],
-    visibility = ["//riegeli:__subpackages__"],
-    deps = [
-        ":compare",
-        ":initializer",
-        ":type_traits",
-        "@com_google_absl//absl/base:core_headers",
-        "@com_google_absl//absl/base:nullability",
-        "@com_google_absl//absl/log:absl_check",
-        "@com_google_absl//absl/strings:string_view",
-    ],
-)
-
-# TODO: Migrate to absl::string_view.
-cc_library(
-    name = "bytes_ref",
-    hdrs = ["bytes_ref.h"],
-    visibility = ["//riegeli:__subpackages__"],
-    deps = [
-        ":compare",
-        ":initializer",
-        ":string_ref",
-        ":type_traits",
-        "@com_google_absl//absl/base:core_headers",
-        "@com_google_absl//absl/base:nullability",
-        "@com_google_absl//absl/strings:string_view",
-        "@com_google_absl//absl/types:span",
-    ],
-)
-
-# TODO: Migrate to absl::string_view and std::string.
-cc_library(
-    name = "c_string_ref",
-    hdrs = ["c_string_ref.h"],
-    visibility = ["//riegeli:__subpackages__"],
-    deps = [
-        ":compare",
-        ":initializer",
-        ":string_ref",
-        ":type_traits",
-        "@com_google_absl//absl/base:core_headers",
-        "@com_google_absl//absl/base:nullability",
-        "@com_google_absl//absl/strings:string_view",
-    ],
-)
-
 # TODO: Eliminate.
 cc_library(
     name = "memory_estimator",
@@ -312,7 +263,6 @@ cc_library(
         "dependency_manager.h",
     ],
     deps = [
-        ":bytes_ref",
         ":compare",
         ":initializer",
         ":reset",
@@ -529,7 +479,6 @@ cc_library(
     deps = [
         ":arithmetic",
         ":buffering",
-        ":bytes_ref",
         ":compare",
         ":cord_utils",
         ":external_data",
@@ -604,7 +553,6 @@ cc_library(
     ],
     deps = [
         ":arithmetic",
-        ":bytes_ref",
         ":compare",
         ":estimated_allocated_size",
         ":external_data",
@@ -625,7 +573,6 @@ cc_library(
     hdrs = ["optional_compact_string.h"],
     visibility = ["//riegeli:__subpackages__"],
     deps = [
-        ":bytes_ref",
         ":compact_string",
         ":compare",
         ":iterable",
@@ -725,7 +672,6 @@ cc_library(
     deps = [
         ":initializer",
         ":object",
-        ":string_ref",
         "@com_google_absl//absl/base:core_headers",
         "@com_google_absl//absl/functional:any_invocable",
         "@com_google_absl//absl/log:absl_check",

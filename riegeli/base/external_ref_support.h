@@ -23,7 +23,7 @@
 #include <utility>
 #include <vector>
 
-#include "riegeli/base/bytes_ref.h"
+#include "absl/strings/string_view.h"
 #include "riegeli/base/external_data.h"
 
 namespace riegeli {
@@ -34,9 +34,7 @@ inline bool RiegeliExternalCopy(const void* /*self*/) { return false; }
 // Indicates support for `ExternalRef(std::string&&)`.
 void RiegeliSupportsExternalRefWhole(std::string*);
 
-// Indicates support for:
-//  * `ExternalRef(std::vector<char>&&)`
-//  * `ExternalRef(std::vector<T>&&, substr)`
+// Indicates support for `ExternalRef(std::vector<T>&&, substr)`.
 template <typename T>
 void RiegeliSupportsExternalRef(std::vector<T>*);
 
@@ -104,7 +102,7 @@ struct SupportsExternalRefWhole
           std::disjunction<
               external_ref_internal::HasRiegeliSupportsExternalRefWhole<T>,
               external_ref_internal::HasRiegeliSupportsExternalRef<T>>,
-          std::is_convertible<const T&, BytesRef>> {};
+          std::is_convertible<const T&, absl::string_view>> {};
 
 template <typename T>
 struct SupportsExternalRefSubstr

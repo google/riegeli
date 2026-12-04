@@ -36,7 +36,6 @@
 #include "absl/types/span.h"
 #include "riegeli/base/arithmetic.h"
 #include "riegeli/base/buffering.h"
-#include "riegeli/base/bytes_ref.h"
 #include "riegeli/base/chain.h"
 #include "riegeli/base/compare.h"
 #include "riegeli/base/external_ref.h"
@@ -226,7 +225,7 @@ void TransposeEncoder::Clear() {
   next_message_id_ = chunk_encoding_internal::MessageId::kRoot + 1;
 }
 
-bool TransposeEncoder::AddRecord(BytesRef record) {
+bool TransposeEncoder::AddRecord(absl::string_view record) {
   StringReader<> reader(record);
   return AddRecordInternal(reader);
 }

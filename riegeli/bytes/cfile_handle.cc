@@ -29,16 +29,13 @@
 #ifdef _WIN32
 #include <string>
 #endif
-#include <utility>
 
 #include "absl/base/optimization.h"
 #include "absl/status/status.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/string_view.h"
-#include "riegeli/base/c_string_ref.h"
 #include "riegeli/base/status.h"
 #include "riegeli/base/type_erased_ref.h"
-#include "riegeli/bytes/path_ref.h"
 #ifdef _WIN32
 #include "riegeli/bytes/unicode.h"
 #endif
@@ -61,18 +58,18 @@ bool CFileHandle::IsOwningMethodDefault(TypeErasedRef /*target*/) {
 }
 
 absl::string_view CFileHandle::FilenameMethodDefault(TypeErasedRef /*target*/) {
-  return kDefaultFilename;
+  return "<none>";
 }
 
 absl::Status CFileHandle::CloseMethodDefault(TypeErasedRef /*target*/) {
   return absl::OkStatus();
 }
 
-absl::Status OwnedCFile::Open(PathInitializer filename, CStringRef mode) {
-  Reset(nullptr, std::move(filename));
+absl::Status OwnedCFile::Open(absl::string_view filename, const char* mode) {
+  Reset(nullptr, filename);
 #ifndef _WIN32
 #ifndef __APPLE__
-  FILE* const file = fopen(c_filename(), mode.c_str());
+  FILE* const file = fopen(c_filename(), mode);
   if (ABSL_PREDICT_FALSE(file == nullptr)) {
     const int error_number = errno;
     return Annotate(absl::ErrnoToStatus(error_number, "fopen() failed"),
@@ -82,7 +79,7 @@ absl::Status OwnedCFile::Open(PathInitializer filename, CStringRef mode) {
   // Emulate `fopen()` with `open()` + `fdopen()`, adding support for 'e'
   // (`O_CLOEXEC`).
   mode_t open_mode;
-  const char* mode_ptr = mode.c_str();
+  const char* mode_ptr = mode;
   switch (mode_ptr[0]) {
     case 'r':
       open_mode = O_RDONLY;
@@ -94,8 +91,8 @@ absl::Status OwnedCFile::Open(PathInitializer filename, CStringRef mode) {
       open_mode = O_WRONLY | O_CREAT | O_APPEND;
       break;
     default:
-      return absl::InvalidArgumentError(absl::StrCat(
-          "Mode must begin with 'r', 'w', or 'a': ", mode.c_str()));
+      return absl::InvalidArgumentError(
+          absl::StrCat("Mode must begin with 'r', 'w', or 'a': ", mode));
   }
   for (++mode_ptr; *mode_ptr != '\0' && *mode_ptr != ','; ++mode_ptr) {
     switch (*mode_ptr) {
@@ -122,7 +119,7 @@ again:
     return Annotate(absl::ErrnoToStatus(error_number, "open() failed"),
                     absl::StrCat("opening ", this->filename()));
   }
-  FILE* const file = fdopen(fd, mode.c_str());
+  FILE* const file = fdopen(fd, mode);
   if (ABSL_PREDICT_FALSE(file == nullptr)) {
     const int error_number = errno;
     close(fd);
@@ -137,9 +134,9 @@ again:
         absl::StrCat("Filename not valid UTF-8: ", this->filename()));
   }
   std::wstring mode_wide;
-  if (ABSL_PREDICT_FALSE(!Utf8ToWide(mode.c_str(), mode_wide))) {
+  if (ABSL_PREDICT_FALSE(!Utf8ToWide(mode, mode_wide))) {
     return absl::InvalidArgumentError(
-        absl::StrCat("Mode not valid UTF-8: ", mode.c_str()));
+        absl::StrCat("Mode not valid UTF-8: ", mode));
   }
   FILE* const file = _wfopen(filename_wide.c_str(), mode_wide.c_str());
   if (ABSL_PREDICT_FALSE(file == nullptr)) {

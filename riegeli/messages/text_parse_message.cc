@@ -24,7 +24,6 @@
 #include "google/protobuf/io/tokenizer.h"
 #include "google/protobuf/message.h"
 #include "google/protobuf/text_format.h"
-#include "riegeli/base/bytes_ref.h"
 #include "riegeli/base/chain.h"
 #include "riegeli/bytes/chain_reader.h"
 #include "riegeli/bytes/cord_reader.h"
@@ -74,7 +73,8 @@ absl::Status TextParseMessageImpl(Reader& src, google::protobuf::Message& dest,
 
 }  // namespace text_parse_message_internal
 
-absl::Status TextParseMessage(BytesRef src, google::protobuf::Message& dest,
+absl::Status TextParseMessage(absl::string_view src,
+                              google::protobuf::Message& dest,
                               const TextParseMessageOptions& options) {
   return TextParseMessage(StringReader(src), dest, options);
 }

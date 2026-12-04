@@ -24,7 +24,6 @@
 #include "absl/meta/type_traits.h"
 #include "absl/strings/string_view.h"
 #include "absl/types/span.h"
-#include "riegeli/base/bytes_ref.h"
 #include "riegeli/base/compare.h"
 #include "riegeli/base/dependency_manager.h"
 #include "riegeli/base/initializer.h"
@@ -233,38 +232,6 @@ class DependencyImpl<
   ~DependencyImpl() = default;
 };
 
-// Specialization of `DependencyImpl<absl::string_view, Manager>` when
-// `DependencyManagerRef<Manager>` is convertible to `BytesRef`.
-template <typename Manager>
-class DependencyImpl<
-    absl::string_view, Manager,
-    std::enable_if_t<std::conjunction_v<
-        std::is_pointer<DependencyManagerPtr<Manager>>,
-        std::is_convertible<DependencyManagerRef<Manager>, BytesRef>>>>
-    : public DependencyManager<Manager> {
- public:
-  using DependencyImpl::DependencyManager::DependencyManager;
-
-  absl::string_view get() const ABSL_ATTRIBUTE_LIFETIME_BOUND {
-    return absl::string_view(BytesRef(*this->ptr()));
-  }
-
-  static constexpr bool kIsStable =
-      DependencyImpl::DependencyManager::kIsStable ||
-      std::is_same_v<Manager, absl::string_view> ||
-      std::is_same_v<Manager, absl::Span<char>> ||
-      std::is_same_v<Manager, absl::Span<const char>>;
-
- protected:
-  DependencyImpl(const DependencyImpl& that) = default;
-  DependencyImpl& operator=(const DependencyImpl& that) = default;
-
-  DependencyImpl(DependencyImpl&& that) = default;
-  DependencyImpl& operator=(DependencyImpl&& that) = default;
-
-  ~DependencyImpl() = default;
-};
-
 // Specialization of `DependencyImpl<absl::Span<T>, Manager>` when
 // `DependencyManagerRef<Manager>` is explicitly convertible to `absl::Span<T>`.
 //
@@ -365,7 +332,7 @@ struct SupportsDependencyImpl<
 // `DependencyDefault<Handle, Manager>` extends
 // `DependencyImpl<Handle, Manager>` with the basic cases when
 // `DependencyManagerRef<Manager>` or `DependencyManagerPtr<Manager>` is
-// explicitly convertible to `Handle`.
+// implicitly convertible to `Handle`.
 
 // This template is specialized but does not have a primary definition.
 template <typename Handle, typename Manager, typename Enable = void>
@@ -401,7 +368,7 @@ class DependencyDefault<
 
 // Specialization of `DependencyDefault<Handle, Manager>` when
 // `DependencyImpl<Handle, Manager>` is not defined and
-// `DependencyManagerRef<Manager>` is explicitly convertible to `Handle`:
+// `DependencyManagerRef<Manager>` is implicitly convertible to `Handle`:
 // let `get()` return `*ptr()`, as its original type if possible.
 template <typename Handle, typename Manager>
 class DependencyDefault<
@@ -409,7 +376,7 @@ class DependencyDefault<
     std::enable_if_t<std::conjunction_v<
         std::negation<SupportsDependencyImpl<Handle, Manager>>,
         std::is_pointer<DependencyManagerPtr<Manager>>,
-        std::is_constructible<Handle, DependencyManagerRef<Manager>>>>>
+        std::is_convertible<DependencyManagerRef<Manager>, Handle>>>>
     : public DependencyManager<Manager> {
  public:
   using DependencyDefault::DependencyManager::DependencyManager;
@@ -430,7 +397,7 @@ class DependencyDefault<
                            DependencyManagerPtr<DependentManager>, Handle*>,
                        int> = 0>
   Handle get() const ABSL_ATTRIBUTE_LIFETIME_BOUND {
-    return Handle(*this->ptr());
+    return *this->ptr();
   }
 
   static constexpr bool kIsStable =
@@ -450,7 +417,7 @@ class DependencyDefault<
 // Specialization of `DependencyDefault<Handle, Manager>` when
 // `DependencyImpl<Handle, Manager>` is not defined,
 // `DependencyManagerRef<Manager>` is not convertible to `Handle`, and
-// `DependencyManagerPtr<Manager>` is explicitly convertible to `Handle`:
+// `DependencyManagerPtr<Manager>` is implicitly convertible to `Handle`:
 // let `get()` return `ptr()`, as its original type if possible.
 template <typename Handle, typename Manager>
 class DependencyDefault<
@@ -459,8 +426,8 @@ class DependencyDefault<
         std::negation<SupportsDependencyImpl<Handle, Manager>>,
         std::negation<std::conjunction<
             std::is_pointer<DependencyManagerPtr<Manager>>,
-            std::is_constructible<Handle, DependencyManagerRef<Manager>>>>,
-        std::is_constructible<Handle, DependencyManagerPtr<Manager>>>>>
+            std::is_convertible<DependencyManagerRef<Manager>, Handle>>>,
+        std::is_convertible<DependencyManagerPtr<Manager>, Handle>>>>
     : public DependencyManager<Manager> {
  public:
   using DependencyDefault::DependencyManager::DependencyManager;
@@ -481,7 +448,7 @@ class DependencyDefault<
                            DependencyManagerPtr<DependentManager>*, Handle*>,
                        int> = 0>
   Handle get() const ABSL_ATTRIBUTE_LIFETIME_BOUND {
-    return Handle(this->ptr());
+    return this->ptr();
   }
 
   static constexpr bool kIsStable =
@@ -506,8 +473,8 @@ struct SupportsDependencyDefault
           dependency_internal::SupportsDependencyImpl<Handle, Manager>,
           std::conjunction<
               std::is_pointer<DependencyManagerPtr<Manager>>,
-              std::is_constructible<Handle, DependencyManagerRef<Manager>>>,
-          std::is_constructible<Handle, DependencyManagerPtr<Manager>>> {};
+              std::is_convertible<DependencyManagerRef<Manager>, Handle>>,
+          std::is_convertible<DependencyManagerPtr<Manager>, Handle>> {};
 
 // `DependencyDeref<Handle, Manager>` extends
 // `DependencyDefault<Handle, Manager>` with cases where `Manager` is

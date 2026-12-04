@@ -38,7 +38,6 @@
 #include "riegeli/bytes/buffered_reader.h"
 #include "riegeli/bytes/fd_handle.h"
 #include "riegeli/bytes/fd_internal.h"
-#include "riegeli/bytes/path_ref.h"
 #include "riegeli/bytes/reader.h"
 #ifndef _WIN32
 #include "riegeli/bytes/writer.h"
@@ -361,7 +360,7 @@ class FdReader : public FdReaderBase {
                 std::conjunction_v<FdSupportsOpen<DependentSrc>,
                                    std::is_default_constructible<DependentSrc>>,
                 int> = 0>
-  explicit FdReader(PathInitializer filename,
+  explicit FdReader(absl::string_view filename,
                     const Options& options = Options());
 
   // Opens a file for reading, with the filename interpreted relatively to the
@@ -375,7 +374,7 @@ class FdReader : public FdReaderBase {
                 std::conjunction_v<FdSupportsOpenAt<DependentSrc>,
                                    std::is_default_constructible<DependentSrc>>,
                 int> = 0>
-  explicit FdReader(UnownedFd dir_fd, PathRef filename,
+  explicit FdReader(UnownedFd dir_fd, absl::string_view filename,
                     const Options& options = Options());
 
   FdReader(FdReader&& that) = default;
@@ -395,14 +394,14 @@ class FdReader : public FdReaderBase {
             std::enable_if_t<std::conjunction_v<FdSupportsOpen<DependentSrc>,
                                                 SupportsReset<DependentSrc>>,
                              int> = 0>
-  ABSL_ATTRIBUTE_REINITIALIZES void Reset(PathInitializer filename,
+  ABSL_ATTRIBUTE_REINITIALIZES void Reset(absl::string_view filename,
                                           const Options& options = Options());
   template <typename DependentSrc = Src,
             std::enable_if_t<std::conjunction_v<FdSupportsOpenAt<DependentSrc>,
                                                 SupportsReset<DependentSrc>>,
                              int> = 0>
   ABSL_ATTRIBUTE_REINITIALIZES void Reset(UnownedFd dir_fd,
-                                          PathInitializer filename,
+                                          absl::string_view filename,
                                           const Options& options = Options());
 
   // Returns the object providing and possibly owning the fd being read from.
@@ -429,10 +428,11 @@ class FdReader : public FdReaderBase {
  private:
   template <typename DependentSrc = Src,
             std::enable_if_t<FdSupportsOpen<DependentSrc>::value, int> = 0>
-  void OpenImpl(PathInitializer filename, const Options& options);
+  void OpenImpl(absl::string_view filename, const Options& options);
   template <typename DependentSrc = Src,
             std::enable_if_t<FdSupportsOpenAt<DependentSrc>::value, int> = 0>
-  void OpenAtImpl(UnownedFd dir_fd, PathRef filename, const Options& options);
+  void OpenAtImpl(UnownedFd dir_fd, absl::string_view filename,
+                  const Options& options);
 
   // The object providing and possibly owning the fd being read from.
   Dependency<FdHandle, Src> src_;
@@ -444,9 +444,9 @@ explicit FdReader(
     Src&& src, const FdReaderBase::Options& options = FdReaderBase::Options())
     -> FdReader<std::conditional_t<
         std::disjunction_v<std::is_convertible<Src&&, int>,
-                           std::is_convertible<Src&&, PathInitializer>>,
+                           std::is_convertible<Src&&, absl::string_view>>,
         OwnedFd, TargetT<Src>>>;
-explicit FdReader(UnownedFd dir_fd, PathRef filename,
+explicit FdReader(UnownedFd dir_fd, absl::string_view filename,
                   const FdReaderBase::Options& options =
                       FdReaderBase::Options()) -> FdReader<OwnedFd>;
 
@@ -525,10 +525,11 @@ template <typename DependentSrc,
               std::conjunction_v<FdSupportsOpen<DependentSrc>,
                                  std::is_default_constructible<DependentSrc>>,
               int>>
-inline FdReader<Src>::FdReader(PathInitializer filename, const Options& options)
+inline FdReader<Src>::FdReader(absl::string_view filename,
+                               const Options& options)
     : FdReaderBase(options.buffer_options(), options.growing_source()),
       src_(riegeli::Maker()) {
-  OpenImpl(std::move(filename), options);
+  OpenImpl(filename, options);
 }
 
 template <typename Src>
@@ -537,7 +538,7 @@ template <typename DependentSrc,
               std::conjunction_v<FdSupportsOpenAt<DependentSrc>,
                                  std::is_default_constructible<DependentSrc>>,
               int>>
-inline FdReader<Src>::FdReader(UnownedFd dir_fd, PathRef filename,
+inline FdReader<Src>::FdReader(UnownedFd dir_fd, absl::string_view filename,
                                const Options& options)
     : FdReaderBase(options.buffer_options(), options.growing_source()),
       src_(riegeli::Maker()) {
@@ -569,13 +570,13 @@ template <typename DependentSrc,
           std::enable_if_t<std::conjunction_v<FdSupportsOpen<DependentSrc>,
                                               SupportsReset<DependentSrc>>,
                            int>>
-inline void FdReader<Src>::Reset(PathInitializer filename,
+inline void FdReader<Src>::Reset(absl::string_view filename,
                                  const Options& options) {
   // In case `filename` is owned by `src_` and gets invalidated.
-  std::string filename_copy = std::move(filename);
+  std::string filename_copy(filename);
   riegeli::Reset(src_.manager());
   FdReaderBase::Reset(options.buffer_options(), options.growing_source());
-  OpenImpl(std::move(filename_copy), options);
+  OpenImpl(filename_copy, options);
 }
 
 template <typename Src>
@@ -583,10 +584,10 @@ template <typename DependentSrc,
           std::enable_if_t<std::conjunction_v<FdSupportsOpenAt<DependentSrc>,
                                               SupportsReset<DependentSrc>>,
                            int>>
-inline void FdReader<Src>::Reset(UnownedFd dir_fd, PathInitializer filename,
+inline void FdReader<Src>::Reset(UnownedFd dir_fd, absl::string_view filename,
                                  const Options& options) {
   // In case `filename` is owned by `src_` and gets invalidated.
-  std::string filename_copy = std::move(filename);
+  std::string filename_copy(filename);
   riegeli::Reset(src_.manager());
   FdReaderBase::Reset(options.buffer_options(), options.growing_source());
   OpenAtImpl(dir_fd, filename_copy, options);
@@ -595,8 +596,9 @@ inline void FdReader<Src>::Reset(UnownedFd dir_fd, PathInitializer filename,
 template <typename Src>
 template <typename DependentSrc,
           std::enable_if_t<FdSupportsOpen<DependentSrc>::value, int>>
-void FdReader<Src>::OpenImpl(PathInitializer filename, const Options& options) {
-  absl::Status status = src_.manager().Open(std::move(filename), options.mode(),
+void FdReader<Src>::OpenImpl(absl::string_view filename,
+                             const Options& options) {
+  absl::Status status = src_.manager().Open(filename, options.mode(),
                                             OwnedFd::kDefaultPermissions);
   if (ABSL_PREDICT_FALSE(!status.ok())) {
     FdReaderBase::Reset(kClosed);
@@ -614,11 +616,11 @@ void FdReader<Src>::OpenImpl(PathInitializer filename, const Options& options) {
 template <typename Src>
 template <typename DependentSrc,
           std::enable_if_t<FdSupportsOpenAt<DependentSrc>::value, int>>
-void FdReader<Src>::OpenAtImpl(UnownedFd dir_fd, PathRef filename,
+void FdReader<Src>::OpenAtImpl(UnownedFd dir_fd, absl::string_view filename,
                                const Options& options) {
   absl::Status status =
-      src_.manager().OpenAt(std::move(dir_fd), absl::string_view(filename),
-                            options.mode(), OwnedFd::kDefaultPermissions);
+      src_.manager().OpenAt(std::move(dir_fd), filename, options.mode(),
+                            OwnedFd::kDefaultPermissions);
   if (ABSL_PREDICT_FALSE(!status.ok())) {
     FdReaderBase::Reset(kClosed);
     FailWithoutAnnotation(std::move(status));

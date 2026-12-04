@@ -34,7 +34,6 @@
 #include "absl/types/span.h"
 #include "riegeli/base/arithmetic.h"
 #include "riegeli/base/buffering.h"
-#include "riegeli/base/bytes_ref.h"
 #include "riegeli/base/chain_base.h"
 #include "riegeli/base/chain_details.h"
 #include "riegeli/base/compare.h"
@@ -370,13 +369,13 @@ bool Chain::ClearSlow() {
   return block_remains;
 }
 
-void Chain::Reset(BytesRef src) {
+void Chain::Reset(absl::string_view src) {
   size_ = 0;
   if (begin_ != end_ && ClearSlow()) {
     Append(src, Options().set_size_hint(src.size()));
     return;
   }
-  Initialize(absl::string_view(src));
+  Initialize(src);
 }
 
 void Chain::Reset(Block src) {
@@ -1289,7 +1288,7 @@ absl::Span<char> Chain::PrependBuffer(size_t min_length,
   return buffer;
 }
 
-void Chain::Append(BytesRef src, Options options) {
+void Chain::Append(absl::string_view src, Options options) {
   while (!src.empty()) {
     const absl::Span<char> buffer =
         AppendBuffer(1, src.size(), src.size(), options);
@@ -1566,7 +1565,7 @@ inline void Chain::AppendCordSlow(CordRef&& src, Options options) {
   }
 }
 
-void Chain::Prepend(BytesRef src, Options options) {
+void Chain::Prepend(absl::string_view src, Options options) {
   while (!src.empty()) {
     const absl::Span<char> buffer =
         PrependBuffer(1, src.size(), src.size(), options);

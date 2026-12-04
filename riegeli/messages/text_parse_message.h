@@ -28,7 +28,6 @@
 #include "google/protobuf/io/tokenizer.h"
 #include "google/protobuf/message.h"
 #include "google/protobuf/text_format.h"
-#include "riegeli/base/bytes_ref.h"
 #include "riegeli/base/chain.h"
 #include "riegeli/base/dependency.h"
 #include "riegeli/bytes/reader.h"
@@ -128,7 +127,7 @@ absl::Status TextParseMessage(
 //  * `status.ok()`  - success (`dest` is filled)
 //  * `!status.ok()` - failure (`dest` is unspecified)
 absl::Status TextParseMessage(
-    BytesRef src, google::protobuf::Message& dest,
+    absl::string_view src, google::protobuf::Message& dest,
     const TextParseMessageOptions& options = TextParseMessageOptions());
 absl::Status TextParseMessage(
     const Chain& src, google::protobuf::Message& dest,

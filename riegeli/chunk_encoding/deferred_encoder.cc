@@ -29,7 +29,6 @@
 #include "absl/strings/string_view.h"
 #include "google/protobuf/message_lite.h"
 #include "riegeli/base/arithmetic.h"
-#include "riegeli/base/bytes_ref.h"
 #include "riegeli/base/chain.h"
 #include "riegeli/base/external_ref.h"
 #include "riegeli/bytes/chain_writer.h"
@@ -70,8 +69,8 @@ bool DeferredEncoder::AddRecord(const google::protobuf::MessageLite& record,
   return true;
 }
 
-bool DeferredEncoder::AddRecord(BytesRef record) {
-  return AddRecordImpl(absl::string_view(record));
+bool DeferredEncoder::AddRecord(absl::string_view record) {
+  return AddRecordImpl(record);
 }
 
 bool DeferredEncoder::AddRecord(ExternalRef record) {

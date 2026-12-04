@@ -33,8 +33,8 @@
 #include "absl/functional/any_invocable.h"
 #include "absl/status/status.h"
 #include "absl/strings/cord.h"
+#include "absl/strings/string_view.h"
 #include "absl/types/span.h"
-#include "riegeli/base/bytes_ref.h"
 #include "riegeli/base/chain.h"
 #include "riegeli/base/dependency.h"
 #include "riegeli/bytes/chain_writer.h"
@@ -312,7 +312,7 @@ class SerializedMessageAssembler::Session {
   template <typename Src>
   struct IsSource
       : std::disjunction<TargetRefSupportsDependency<Reader*, Src>,
-                         std::is_convertible<Src&&, BytesRef>,
+                         std::is_convertible<Src&&, absl::string_view>,
                          std::is_convertible<Src&&, Chain>,
                          std::is_convertible<Src&&, const absl::Cord&>,
                          std::is_convertible<Src&&, CordIteratorSpan>> {};

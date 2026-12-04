@@ -34,7 +34,6 @@
 #include "absl/strings/string_view.h"
 #include "google/protobuf/descriptor.h"
 #include "google/protobuf/message_lite.h"
-#include "riegeli/base/bytes_ref.h"
 #include "riegeli/base/chain.h"
 #include "riegeli/base/dependency.h"
 #include "riegeli/base/external_ref.h"
@@ -569,7 +568,7 @@ class RecordWriterBase : public Object {
   bool WriteRecord(
       const google::protobuf::MessageLite& record,
       SerializeMessageOptions serialize_options = SerializeMessageOptions());
-  bool WriteRecord(BytesRef record);
+  bool WriteRecord(absl::string_view record);
   bool WriteRecord(ExternalRef record);
   template <typename Src,
             std::enable_if_t<SupportsExternalRefWhole<Src>::value, int> = 0>

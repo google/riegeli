@@ -32,13 +32,11 @@
 #include "riegeli/base/maker.h"
 #include "riegeli/base/object.h"
 #include "riegeli/base/reset.h"
-#include "riegeli/base/string_ref.h"
 #include "riegeli/base/types.h"
 #include "riegeli/bytes/buffer_options.h"
 #include "riegeli/bytes/buffered_writer.h"
 #include "riegeli/bytes/cfile_handle.h"
 #include "riegeli/bytes/file_mode_string.h"
-#include "riegeli/bytes/path_ref.h"
 #include "riegeli/bytes/writer.h"
 
 namespace riegeli {
@@ -68,13 +66,13 @@ class CFileWriterBase : public BufferedWriter {
     // `set_append()`, `set_exclusive()`, `set_inheritable()`, and `set_text()`.
     //
     // Default: "we" (on Windows: "wbN").
-    Options& set_mode(StringInitializer mode) & ABSL_ATTRIBUTE_LIFETIME_BOUND {
-      riegeli::Reset(mode_, std::move(mode));
+    Options& set_mode(absl::string_view mode) & ABSL_ATTRIBUTE_LIFETIME_BOUND {
+      mode_ = mode;
       return *this;
     }
-    Options&& set_mode(StringInitializer mode) &&
+    Options&& set_mode(absl::string_view mode) &&
         ABSL_ATTRIBUTE_LIFETIME_BOUND {
-      return std::move(set_mode(std::move(mode)));
+      return std::move(set_mode(mode));
     }
     const std::string& mode() const ABSL_ATTRIBUTE_LIFETIME_BOUND {
       return mode_;
@@ -389,7 +387,7 @@ class CFileWriter : public CFileWriterBase {
                                  CFileSupportsOpen<DependentDest>,
                                  std::is_default_constructible<DependentDest>>,
                              int> = 0>
-  explicit CFileWriter(PathInitializer filename,
+  explicit CFileWriter(absl::string_view filename,
                        const Options& options = Options());
 
   CFileWriter(CFileWriter&& that) = default;
@@ -410,7 +408,7 @@ class CFileWriter : public CFileWriterBase {
       std::enable_if_t<std::conjunction_v<CFileSupportsOpen<DependentDest>,
                                           SupportsReset<DependentDest>>,
                        int> = 0>
-  ABSL_ATTRIBUTE_REINITIALIZES void Reset(PathInitializer filename,
+  ABSL_ATTRIBUTE_REINITIALIZES void Reset(absl::string_view filename,
                                           const Options& options = Options());
 
   // Returns the object providing and possibly owning the `FILE` being written
@@ -438,7 +436,7 @@ class CFileWriter : public CFileWriterBase {
  private:
   template <typename DependentDest = Dest,
             std::enable_if_t<CFileSupportsOpen<DependentDest>::value, int> = 0>
-  void OpenImpl(PathInitializer filename, const Options& options);
+  void OpenImpl(absl::string_view filename, const Options& options);
 
   // The object providing and possibly owning the `FILE` being written to.
   Dependency<CFileHandle, Dest> dest_;
@@ -450,7 +448,7 @@ explicit CFileWriter(Dest&& dest, const CFileWriterBase::Options& options =
                                       CFileWriterBase::Options())
     -> CFileWriter<std::conditional_t<
         std::disjunction_v<std::is_convertible<Dest&&, FILE*>,
-                           std::is_convertible<Dest&&, PathInitializer>>,
+                           std::is_convertible<Dest&&, absl::string_view>>,
         OwnedCFile, TargetT<Dest>>>;
 
 // Implementation details follow.
@@ -536,10 +534,10 @@ template <typename DependentDest,
               std::conjunction_v<CFileSupportsOpen<DependentDest>,
                                  std::is_default_constructible<DependentDest>>,
               int>>
-inline CFileWriter<Dest>::CFileWriter(PathInitializer filename,
+inline CFileWriter<Dest>::CFileWriter(absl::string_view filename,
                                       const Options& options)
     : CFileWriterBase(options.buffer_options()), dest_(riegeli::Maker()) {
-  OpenImpl(std::move(filename), options);
+  OpenImpl(filename, options);
 }
 
 template <typename Dest>
@@ -568,22 +566,21 @@ template <typename DependentDest,
           std::enable_if_t<std::conjunction_v<CFileSupportsOpen<DependentDest>,
                                               SupportsReset<DependentDest>>,
                            int>>
-inline void CFileWriter<Dest>::Reset(PathInitializer filename,
+inline void CFileWriter<Dest>::Reset(absl::string_view filename,
                                      const Options& options) {
   // In case `filename` is owned by `dest_` and gets invalidated.
-  std::string filename_copy = std::move(filename);
+  std::string filename_copy(filename);
   riegeli::Reset(dest_.manager());
   CFileWriterBase::Reset(options.buffer_options());
-  OpenImpl(std::move(filename_copy), options);
+  OpenImpl(filename_copy, options);
 }
 
 template <typename Dest>
 template <typename DependentDest,
           std::enable_if_t<CFileSupportsOpen<DependentDest>::value, int>>
-void CFileWriter<Dest>::OpenImpl(PathInitializer filename,
+void CFileWriter<Dest>::OpenImpl(absl::string_view filename,
                                  const Options& options) {
-  absl::Status status =
-      dest_.manager().Open(std::move(filename), options.mode());
+  absl::Status status = dest_.manager().Open(filename, options.mode().c_str());
   if (ABSL_PREDICT_FALSE(!status.ok())) {
     CFileWriterBase::Reset(kClosed);
     FailWithoutAnnotation(std::move(status));

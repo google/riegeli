@@ -35,7 +35,6 @@
 #include "riegeli/base/arithmetic.h"
 #include "riegeli/base/buffering.h"
 #include "riegeli/base/byte_fill.h"
-#include "riegeli/base/bytes_ref.h"
 #include "riegeli/base/chain.h"
 #include "riegeli/base/external_ref.h"
 #include "riegeli/base/memory_annotations.h"
@@ -200,7 +199,7 @@ class Writer : public Object {
 #if __cpp_char8_t
   bool Write(char8_t src) { return Write(static_cast<char>(src)); }
 #endif
-  bool Write(BytesRef src);
+  bool Write(absl::string_view src);
   ABSL_ATTRIBUTE_ALWAYS_INLINE
   bool Write(const char* src) { return Write(absl::string_view(src)); }
   bool Write(ExternalRef src);
@@ -238,7 +237,7 @@ class Writer : public Object {
       std::enable_if_t<
           std::conjunction_v<
               absl::HasAbslStringify<Src>,
-              std::negation<std::is_convertible<Src&&, BytesRef>>,
+              std::negation<std::is_convertible<Src&&, absl::string_view>>,
               std::negation<std::is_convertible<Src&&, const Chain&>>,
               std::negation<std::is_convertible<Src&&, const absl::Cord&>>,
               std::negation<std::is_convertible<Src&&, ByteFill>>>,
@@ -662,14 +661,14 @@ inline bool Writer::Write(char src) {
   return true;
 }
 
-inline bool Writer::Write(BytesRef src) {
+inline bool Writer::Write(absl::string_view src) {
   AssertInitialized(src.data(), src.size());
   if (ABSL_PREDICT_TRUE(available() >= src.size())) {
     riegeli::null_safe_memcpy(cursor(), src.data(), src.size());
     move_cursor(src.size());
     return true;
   }
-  return WriteSlow(absl::string_view(src));
+  return WriteSlow(src);
 }
 
 inline bool Writer::Write(ExternalRef src) {
@@ -705,7 +704,7 @@ template <typename Src,
           std::enable_if_t<
               std::conjunction_v<
                   absl::HasAbslStringify<Src>,
-                  std::negation<std::is_convertible<Src&&, BytesRef>>,
+                  std::negation<std::is_convertible<Src&&, absl::string_view>>,
                   std::negation<std::is_convertible<Src&&, const Chain&>>,
                   std::negation<std::is_convertible<Src&&, const absl::Cord&>>,
                   std::negation<std::is_convertible<Src&&, ByteFill>>>,

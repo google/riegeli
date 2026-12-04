@@ -60,7 +60,6 @@ cc_library(
         ":record_position",
         ":records_metadata_cc_proto",
         "//riegeli/base:arithmetic",
-        "//riegeli/base:bytes_ref",
         "//riegeli/base:chain",
         "//riegeli/base:dependency",
         "//riegeli/base:external_ref",
@@ -128,7 +127,6 @@ cc_library(
     srcs = ["skipped_region.cc"],
     hdrs = ["skipped_region.h"],
     deps = [
-        "//riegeli/base:string_ref",
         "//riegeli/base:types",
         "@com_google_absl//absl/log:absl_check",
         "@com_google_absl//absl/strings",

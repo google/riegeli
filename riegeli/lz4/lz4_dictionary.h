@@ -29,7 +29,6 @@
 #include "absl/base/call_once.h"
 #include "absl/strings/string_view.h"
 #include "lz4frame.h"
-#include "riegeli/base/bytes_ref.h"
 #include "riegeli/base/maker.h"
 #include "riegeli/base/shared_ptr.h"
 
@@ -73,9 +72,23 @@ class Lz4Dictionary {
   //
   // Dictionary id can help to detect whether the correct dictionary is used.
   // 0 means unspecified.
-  Lz4Dictionary& set_data(BytesInitializer data, uint32_t dict_id = 0) &
+  //
+  // `std::string&&` is accepted with a template to avoid implicit conversions
+  // to `std::string` which can be ambiguous against `absl::string_view`
+  // (e.g. `const char*`).
+  Lz4Dictionary& set_data(absl::string_view data, uint32_t dict_id = 0) &
       ABSL_ATTRIBUTE_LIFETIME_BOUND;
-  Lz4Dictionary&& set_data(BytesInitializer data, uint32_t dict_id = 0) &&
+  template <typename Src,
+            std::enable_if_t<std::is_same_v<Src, std::string>, int> = 0>
+      Lz4Dictionary& set_data(Src&& data, uint32_t dict_id = 0) &
+      ABSL_ATTRIBUTE_LIFETIME_BOUND;
+  Lz4Dictionary&& set_data(absl::string_view data, uint32_t dict_id = 0) &&
+      ABSL_ATTRIBUTE_LIFETIME_BOUND {
+    return std::move(set_data(data, dict_id));
+  }
+  template <typename Src,
+            std::enable_if_t<std::is_same_v<Src, std::string>, int> = 0>
+      Lz4Dictionary&& set_data(Src&& data, uint32_t dict_id = 0) &&
       ABSL_ATTRIBUTE_LIFETIME_BOUND {
     return std::move(set_data(std::move(data), dict_id));
   }
@@ -126,7 +139,13 @@ class Lz4Dictionary {
 class Lz4Dictionary::Repr {
  public:
   // Owns a copy of `data`.
-  explicit Repr(BytesInitializer data,
+  explicit Repr(absl::string_view data,
+                std::integral_constant<Ownership, Ownership::kCopied>,
+                uint32_t dict_id)
+      : owned_data_(data), data_(owned_data_), dict_id_(dict_id) {}
+  template <typename Src,
+            std::enable_if_t<std::is_same_v<Src, std::string>, int> = 0>
+  explicit Repr(Src&& data,
                 std::integral_constant<Ownership, Ownership::kCopied>,
                 uint32_t dict_id)
       : owned_data_(std::move(data)), data_(owned_data_), dict_id_(dict_id) {}
@@ -170,8 +189,17 @@ inline Lz4Dictionary& Lz4Dictionary::Reset() & ABSL_ATTRIBUTE_LIFETIME_BOUND {
   return *this;
 }
 
-inline Lz4Dictionary& Lz4Dictionary::set_data(BytesInitializer data,
+inline Lz4Dictionary& Lz4Dictionary::set_data(absl::string_view data,
                                               uint32_t dict_id) &
+    ABSL_ATTRIBUTE_LIFETIME_BOUND {
+  repr_.Reset(riegeli::Maker(
+      data, std::integral_constant<Ownership, Ownership::kCopied>(), dict_id));
+  return *this;
+}
+
+template <typename Src, std::enable_if_t<std::is_same_v<Src, std::string>, int>>
+    inline Lz4Dictionary& Lz4Dictionary::set_data(Src&& data,
+                                                  uint32_t dict_id) &
     ABSL_ATTRIBUTE_LIFETIME_BOUND {
   repr_.Reset(riegeli::Maker(
       std::move(data), std::integral_constant<Ownership, Ownership::kCopied>(),

@@ -37,7 +37,6 @@
 #include "absl/types/span.h"
 #include "riegeli/base/arithmetic.h"
 #include "riegeli/base/buffering.h"
-#include "riegeli/base/bytes_ref.h"
 #include "riegeli/base/compare.h"
 #include "riegeli/base/external_data.h"
 #include "riegeli/base/external_ref_support.h"
@@ -194,7 +193,7 @@ class Chain : public WithCompare<Chain, absl::string_view> {
   constexpr Chain() = default;
 
   // Converts from a string-like type.
-  explicit Chain(BytesRef src);
+  explicit Chain(absl::string_view src);
   explicit Chain(ExternalRef src);
   template <typename Src,
             std::enable_if_t<SupportsExternalRefWhole<Src>::value, int> = 0>
@@ -218,7 +217,7 @@ class Chain : public WithCompare<Chain, absl::string_view> {
   // Makes `*this` equivalent to a newly constructed `Chain`. This avoids
   // constructing a temporary `Chain` and moving from it.
   ABSL_ATTRIBUTE_REINITIALIZES void Reset();
-  ABSL_ATTRIBUTE_REINITIALIZES void Reset(BytesRef src);
+  ABSL_ATTRIBUTE_REINITIALIZES void Reset(absl::string_view src);
   ABSL_ATTRIBUTE_REINITIALIZES void Reset(ExternalRef src);
   template <typename Src,
             std::enable_if_t<SupportsExternalRefWhole<Src>::value, int> = 0>
@@ -305,7 +304,7 @@ class Chain : public WithCompare<Chain, absl::string_view> {
       size_t length, Options options = Options()) ABSL_ATTRIBUTE_LIFETIME_BOUND;
 
   // Appends/prepends a string-like type.
-  void Append(BytesRef src, Options options = Options());
+  void Append(absl::string_view src, Options options = Options());
   void Append(ExternalRef src);
   void Append(ExternalRef src, Options options);
   template <typename Src,
@@ -320,7 +319,7 @@ class Chain : public WithCompare<Chain, absl::string_view> {
   void Append(Block&& src, Options options = Options());
   void Append(const absl::Cord& src, Options options = Options());
   void Append(absl::Cord&& src, Options options = Options());
-  void Prepend(BytesRef src, Options options = Options());
+  void Prepend(absl::string_view src, Options options = Options());
   void Prepend(ExternalRef src);
   void Prepend(ExternalRef src, Options options);
   template <typename Src,
@@ -609,8 +608,8 @@ class Chain::RawBlock {
   explicit RawBlock(const size_t* raw_capacity);
 
   // Constructs an external block containing an external object of type `T`,
-  // and sets block data to `BytesRef(new_object)`. This constructor is public
-  // for `NewAligned()`.
+  // and sets block data to `absl::string_view(new_object)`. This constructor is
+  // public for `NewAligned()`.
   template <typename T>
   explicit RawBlock(Initializer<T> object);
 
@@ -706,11 +705,12 @@ class Chain::RawBlock {
   static constexpr size_t kExternalObjectOffset();
 
 #ifndef NDEBUG
-  template <typename T, std::enable_if_t<
-                            std::is_convertible_v<const T&, BytesRef>, int> = 0>
+  template <typename T,
+            std::enable_if_t<std::is_convertible_v<const T&, absl::string_view>,
+                             int> = 0>
   static void AssertSubstr(const T& object, absl::string_view substr) {
     if (!substr.empty()) {
-      const BytesRef whole = object;
+      const absl::string_view whole = object;
       ABSL_DCHECK(std::greater_equal<>()(substr.data(), whole.data()))
           << "Failed precondition of Chain::Block::Block(): "
              "substring not contained in whole data";
@@ -720,9 +720,9 @@ class Chain::RawBlock {
              "substring not contained in whole data";
     }
   }
-  template <
-      typename T,
-      std::enable_if_t<!std::is_convertible_v<const T&, BytesRef>, int> = 0>
+  template <typename T,
+            std::enable_if_t<
+                !std::is_convertible_v<const T&, absl::string_view>, int> = 0>
 #else
   template <typename T>
 #endif
@@ -775,7 +775,7 @@ class Chain::Block {
   // after it gets created or moved.
   //
   // If the `substr` parameter is not given, `T` must be convertible to
-  // `BytesRef`.
+  // `absl::string_view`.
   //
   // `T` may also support the following member functions, either with or without
   // the `substr` parameter, with the following definitions assumed by default:
@@ -802,11 +802,12 @@ class Chain::Block {
   // The `substr` parameter of these member functions, if present, will get the
   // `substr` parameter passed to `FromExternal()`. Having `substr` available in
   // these functions might avoid storing `substr` in the external object.
-  template <typename T,
-            std::enable_if_t<
-                std::conjunction_v<NotSameRef<Block, TargetT<T>>,
-                                   std::is_convertible<TargetT<T>, BytesRef>>,
-                int> = 0>
+  template <
+      typename T,
+      std::enable_if_t<std::conjunction_v<
+                           NotSameRef<Block, TargetT<T>>,
+                           std::is_convertible<TargetT<T>, absl::string_view>>,
+                       int> = 0>
   explicit Block(T&& object);
   template <typename T>
   explicit Block(T&& object, absl::string_view substr);

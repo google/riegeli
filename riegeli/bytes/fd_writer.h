@@ -42,7 +42,6 @@
 #include "riegeli/bytes/buffered_writer.h"
 #include "riegeli/bytes/fd_handle.h"
 #include "riegeli/bytes/fd_internal.h"
-#include "riegeli/bytes/path_ref.h"
 #include "riegeli/bytes/writer.h"
 
 namespace riegeli {
@@ -536,7 +535,7 @@ class FdWriter : public FdWriterBase {
                                  FdSupportsOpen<DependentDest>,
                                  std::is_default_constructible<DependentDest>>,
                              int> = 0>
-  explicit FdWriter(PathInitializer filename,
+  explicit FdWriter(absl::string_view filename,
                     const Options& options = Options());
 
   // Opens a file for writing, with the filename interpreted relatively to the
@@ -550,7 +549,7 @@ class FdWriter : public FdWriterBase {
                                  FdSupportsOpenAt<DependentDest>,
                                  std::is_default_constructible<DependentDest>>,
                              int> = 0>
-  explicit FdWriter(UnownedFd dir_fd, PathRef filename,
+  explicit FdWriter(UnownedFd dir_fd, absl::string_view filename,
                     const Options& options = Options());
 
   FdWriter(FdWriter&& that) = default;
@@ -570,14 +569,14 @@ class FdWriter : public FdWriterBase {
             std::enable_if_t<std::conjunction_v<FdSupportsOpen<DependentDest>,
                                                 SupportsReset<DependentDest>>,
                              int> = 0>
-  ABSL_ATTRIBUTE_REINITIALIZES void Reset(PathInitializer filename,
+  ABSL_ATTRIBUTE_REINITIALIZES void Reset(absl::string_view filename,
                                           const Options& options = Options());
   template <typename DependentDest = Dest,
             std::enable_if_t<std::conjunction_v<FdSupportsOpenAt<DependentDest>,
                                                 SupportsReset<DependentDest>>,
                              int> = 0>
   ABSL_ATTRIBUTE_REINITIALIZES void Reset(UnownedFd dir_fd,
-                                          PathInitializer filename,
+                                          absl::string_view filename,
                                           const Options& options = Options());
 
   // Returns the object providing and possibly owning the fd being written to.
@@ -604,10 +603,11 @@ class FdWriter : public FdWriterBase {
  private:
   template <typename DependentDest = Dest,
             std::enable_if_t<FdSupportsOpen<DependentDest>::value, int> = 0>
-  void OpenImpl(PathInitializer filename, const Options& options);
+  void OpenImpl(absl::string_view filename, const Options& options);
   template <typename DependentDest = Dest,
             std::enable_if_t<FdSupportsOpenAt<DependentDest>::value, int> = 0>
-  void OpenAtImpl(UnownedFd dir_fd, PathRef filename, const Options& options);
+  void OpenAtImpl(UnownedFd dir_fd, absl::string_view filename,
+                  const Options& options);
 
   // The object providing and possibly owning the fd being written to.
   Dependency<FdHandle, Dest> dest_;
@@ -619,9 +619,9 @@ explicit FdWriter(
     Dest&& dest, const FdWriterBase::Options& options = FdWriterBase::Options())
     -> FdWriter<std::conditional_t<
         std::disjunction_v<std::is_convertible<Dest&&, int>,
-                           std::is_convertible<Dest&&, PathInitializer>>,
+                           std::is_convertible<Dest&&, absl::string_view>>,
         OwnedFd, TargetT<Dest>>>;
-explicit FdWriter(UnownedFd dir_fd, PathRef filename,
+explicit FdWriter(UnownedFd dir_fd, absl::string_view filename,
                   const FdWriterBase::Options& options =
                       FdWriterBase::Options()) -> FdWriter<OwnedFd>;
 
@@ -710,10 +710,10 @@ template <typename DependentDest,
               std::conjunction_v<FdSupportsOpen<DependentDest>,
                                  std::is_default_constructible<DependentDest>>,
               int>>
-inline FdWriter<Dest>::FdWriter(PathInitializer filename,
+inline FdWriter<Dest>::FdWriter(absl::string_view filename,
                                 const Options& options)
     : FdWriterBase(options.buffer_options()), dest_(riegeli::Maker()) {
-  OpenImpl(std::move(filename), options);
+  OpenImpl(filename, options);
 }
 
 template <typename Dest>
@@ -722,7 +722,7 @@ template <typename DependentDest,
               std::conjunction_v<FdSupportsOpenAt<DependentDest>,
                                  std::is_default_constructible<DependentDest>>,
               int>>
-inline FdWriter<Dest>::FdWriter(UnownedFd dir_fd, PathRef filename,
+inline FdWriter<Dest>::FdWriter(UnownedFd dir_fd, absl::string_view filename,
                                 const Options& options)
     : FdWriterBase(options.buffer_options()), dest_(riegeli::Maker()) {
   OpenAtImpl(std::move(dir_fd), filename, options);
@@ -754,13 +754,13 @@ template <typename DependentDest,
           std::enable_if_t<std::conjunction_v<FdSupportsOpen<DependentDest>,
                                               SupportsReset<DependentDest>>,
                            int>>
-inline void FdWriter<Dest>::Reset(PathInitializer filename,
+inline void FdWriter<Dest>::Reset(absl::string_view filename,
                                   const Options& options) {
   // In case `filename` is owned by `dest_` and gets invalidated.
-  std::string filename_copy = std::move(filename);
+  std::string filename_copy(filename);
   riegeli::Reset(dest_.manager());
   FdWriterBase::Reset(options.buffer_options());
-  OpenImpl(std::move(filename_copy), options);
+  OpenImpl(filename_copy, options);
 }
 
 template <typename Dest>
@@ -768,10 +768,10 @@ template <typename DependentDest,
           std::enable_if_t<std::conjunction_v<FdSupportsOpenAt<DependentDest>,
                                               SupportsReset<DependentDest>>,
                            int>>
-inline void FdWriter<Dest>::Reset(UnownedFd dir_fd, PathInitializer filename,
+inline void FdWriter<Dest>::Reset(UnownedFd dir_fd, absl::string_view filename,
                                   const Options& options) {
   // In case `filename` is owned by `dest_` and gets invalidated.
-  std::string filename_copy = std::move(filename);
+  std::string filename_copy(filename);
   riegeli::Reset(dest_.manager());
   FdWriterBase::Reset(options.buffer_options());
   OpenAtImpl(dir_fd, filename_copy, options);
@@ -780,10 +780,10 @@ inline void FdWriter<Dest>::Reset(UnownedFd dir_fd, PathInitializer filename,
 template <typename Dest>
 template <typename DependentDest,
           std::enable_if_t<FdSupportsOpen<DependentDest>::value, int>>
-void FdWriter<Dest>::OpenImpl(PathInitializer filename,
+void FdWriter<Dest>::OpenImpl(absl::string_view filename,
                               const Options& options) {
-  absl::Status status = dest_.manager().Open(
-      std::move(filename), options.mode(), options.permissions());
+  absl::Status status =
+      dest_.manager().Open(filename, options.mode(), options.permissions());
   if (ABSL_PREDICT_FALSE(!status.ok())) {
     FdWriterBase::Reset(kClosed);
     FailWithoutAnnotation(std::move(status));
@@ -796,11 +796,10 @@ void FdWriter<Dest>::OpenImpl(PathInitializer filename,
 template <typename Dest>
 template <typename DependentDest,
           std::enable_if_t<FdSupportsOpenAt<DependentDest>::value, int>>
-void FdWriter<Dest>::OpenAtImpl(UnownedFd dir_fd, PathRef filename,
+void FdWriter<Dest>::OpenAtImpl(UnownedFd dir_fd, absl::string_view filename,
                                 const Options& options) {
-  absl::Status status =
-      dest_.manager().OpenAt(std::move(dir_fd), absl::string_view(filename),
-                             options.mode(), options.permissions());
+  absl::Status status = dest_.manager().OpenAt(
+      std::move(dir_fd), filename, options.mode(), options.permissions());
   if (ABSL_PREDICT_FALSE(!status.ok())) {
     FdWriterBase::Reset(kClosed);
     FailWithoutAnnotation(std::move(status));

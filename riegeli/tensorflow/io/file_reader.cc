@@ -37,13 +37,11 @@
 #include "riegeli/base/external_ref.h"
 #include "riegeli/base/null_safe_memcpy.h"
 #include "riegeli/base/object.h"
-#include "riegeli/base/reset.h"
 #include "riegeli/base/sized_shared_buffer.h"
 #include "riegeli/base/status.h"
 #include "riegeli/base/types.h"
 #include "riegeli/bytes/backward_writer.h"
 #include "riegeli/bytes/buffer_options.h"
-#include "riegeli/bytes/path_ref.h"
 #include "riegeli/bytes/reader.h"
 #include "riegeli/bytes/writer.h"
 #include "tensorflow/compiler/xla/tsl/platform/env.h"
@@ -64,8 +62,8 @@ bool FileReaderBase::InitializeFilename(tsl::RandomAccessFile* src) {
   return InitializeFilename(filename);
 }
 
-bool FileReaderBase::InitializeFilename(PathInitializer filename) {
-  riegeli::Reset(filename_, std::move(filename));
+bool FileReaderBase::InitializeFilename(absl::string_view filename) {
+  filename_ = filename;
   if (const absl::Status status =
           env_->GetFileSystemForFile(filename_, &file_system_);
       ABSL_PREDICT_FALSE(!status.ok())) {

@@ -33,7 +33,6 @@
 #include "absl/strings/cord.h"
 #include "absl/strings/string_view.h"
 #include "riegeli/base/arithmetic.h"
-#include "riegeli/base/bytes_ref.h"
 #include "riegeli/base/chain.h"
 #include "riegeli/base/dependency.h"
 #include "riegeli/base/initializer.h"
@@ -352,7 +351,7 @@ class SerializedMessageReaderType<std::tuple<FieldHandlers...>, Context...> {
             std::enable_if_t<TargetRefSupportsDependency<Reader*, Src>::value,
                              int> = 0>
   absl::Status ReadMessage(Src&& src, Context&... context) const;
-  absl::Status ReadMessage(BytesRef src, Context&... context) const;
+  absl::Status ReadMessage(absl::string_view src, Context&... context) const;
   absl::Status ReadMessage(const Chain& src, Context&... context) const;
   absl::Status ReadMessage(const absl::Cord& src, Context&... context) const;
   absl::Status ReadMessage(CordIteratorSpan src, Context&... context) const;
@@ -1137,13 +1136,12 @@ absl::Status SerializedMessageReaderType<
 
 template <typename... FieldHandlers, typename... Context>
 absl::Status SerializedMessageReaderType<
-    std::tuple<FieldHandlers...>, Context...>::ReadMessage(BytesRef src,
-                                                           Context&... context)
-    const {
+    std::tuple<FieldHandlers...>,
+    Context...>::ReadMessage(absl::string_view src, Context&... context) const {
   if constexpr (std::conjunction_v<serialized_message_reader_internal::
                                        IsFieldHandlerFromString<
                                            FieldHandlers, Context...>...>) {
-    return ReadMessageFromString(absl::string_view(src), context...);
+    return ReadMessageFromString(src, context...);
   } else {
     return ReadMessage(StringReader(src), context...);
   }

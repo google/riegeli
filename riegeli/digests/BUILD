@@ -11,10 +11,13 @@ cc_library(
     name = "digest_converter",
     hdrs = ["digest_converter.h"],
     deps = [
+        "//riegeli/base:null_safe_memcpy",
         "//riegeli/endian:endian_reading",
         "//riegeli/endian:endian_writing",
         "@com_google_absl//absl/meta:type_traits",
         "@com_google_absl//absl/numeric:int128",
+        "@com_google_absl//absl/strings:string_view",
+        "@com_google_absl//absl/types:span",
     ],
 )
 
@@ -26,7 +29,6 @@ cc_library(
         ":digest_converter",
         "//riegeli/base:any",
         "//riegeli/base:byte_fill",
-        "//riegeli/base:bytes_ref",
         "//riegeli/base:chain",
         "//riegeli/base:compare",
         "//riegeli/base:dependency",
@@ -120,6 +122,7 @@ cc_library(
     name = "crc32c_digester",
     hdrs = ["crc32c_digester.h"],
     deps = [
+        ":digest_converter",
         "//riegeli/base:arithmetic",
         "//riegeli/base:byte_fill",
         "@com_google_absl//absl/base:core_headers",

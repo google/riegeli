@@ -27,13 +27,12 @@
 
 #include "absl/base/attributes.h"
 #include "absl/base/optimization.h"
+#include "absl/strings/string_view.h"
 #include "riegeli/base/dependency.h"
 #include "riegeli/base/initializer.h"
-#include "riegeli/base/reset.h"
 #include "riegeli/base/types.h"
 #include "riegeli/bytes/cfile_handle.h"
 #include "riegeli/bytes/errno_mapping.h"
-#include "riegeli/bytes/path_ref.h"
 #include "riegeli/bytes/writer.h"
 
 namespace riegeli {
@@ -53,14 +52,14 @@ class WriterCFileOptions {
   // The filename assumed by the returned `OwnedCFile`.
   //
   // Default: "<unspecified>".
-  WriterCFileOptions& set_filename(PathInitializer filename) &
+  WriterCFileOptions& set_filename(absl::string_view filename) &
       ABSL_ATTRIBUTE_LIFETIME_BOUND {
-    riegeli::Reset(filename_, std::move(filename));
+    filename_ = filename;
     return *this;
   }
-  WriterCFileOptions&& set_filename(PathInitializer filename) &&
+  WriterCFileOptions&& set_filename(absl::string_view filename) &&
       ABSL_ATTRIBUTE_LIFETIME_BOUND {
-    return std::move(set_filename(std::move(filename)));
+    return std::move(set_filename(filename));
   }
   std::string& filename() ABSL_ATTRIBUTE_LIFETIME_BOUND { return filename_; }
   const std::string& filename() const ABSL_ATTRIBUTE_LIFETIME_BOUND {
@@ -122,8 +121,8 @@ class WriterCFileOptions {
 template <
     typename Dest,
     std::enable_if_t<TargetSupportsDependency<Writer*, Dest>::value, int> = 0>
-OwnedCFile WriterCFile(Dest&& dest,
-                       WriterCFileOptions options = WriterCFileOptions());
+OwnedCFile WriterCFile(
+    Dest&& dest, const WriterCFileOptions& options = WriterCFileOptions());
 
 // Implementation details follow.
 
@@ -192,17 +191,17 @@ int WriterCFileCookie<Dest>::Close() {
 }
 
 OwnedCFile WriterCFileImpl(WriterCFileCookieBase* cookie,
-                           std::string&& filename);
+                           absl::string_view filename);
 
 }  // namespace cfile_internal
 
 template <typename Dest,
           std::enable_if_t<TargetSupportsDependency<Writer*, Dest>::value, int>>
-OwnedCFile WriterCFile(Dest&& dest, WriterCFileOptions options) {
+OwnedCFile WriterCFile(Dest&& dest, const WriterCFileOptions& options) {
   return cfile_internal::WriterCFileImpl(
       new cfile_internal::WriterCFileCookie<TargetT<Dest>>(
           std::forward<Dest>(dest), options.flush_type()),
-      std::move(options.filename()));
+      options.filename());
 }
 
 }  // namespace riegeli

@@ -30,7 +30,6 @@
 #include "absl/log/absl_check.h"
 #include "absl/strings/string_view.h"
 #include "riegeli/base/arithmetic.h"
-#include "riegeli/base/bytes_ref.h"
 #include "riegeli/base/compare.h"
 #include "riegeli/base/external_data.h"
 #include "riegeli/base/memory_annotations.h"
@@ -92,15 +91,13 @@ class ABSL_ATTRIBUTE_TRIVIAL_ABI CompactString
   explicit CompactString(size_t size) : repr_(MakeRepr(size)) {}
 
   // Creates a `CompactString` which holds a copy of `src`.
-  explicit CompactString(BytesRef src)
-      : repr_(MakeRepr(absl::string_view(src))) {}
-  CompactString& operator=(BytesRef src);
+  explicit CompactString(absl::string_view src) : repr_(MakeRepr(src)) {}
+  CompactString& operator=(absl::string_view src);
 
   // Creates a `CompactString` which holds a copy of `src`. Reserves one extra
   // char so that `c_str()` does not need reallocation.
-  static CompactString ForCStr(BytesRef src) {
-    return CompactString(FromReprTag(),
-                         MakeRepr(absl::string_view(src), src.size() + 1));
+  static CompactString ForCStr(absl::string_view src) {
+    return CompactString(FromReprTag(), MakeRepr(src, src.size() + 1));
   }
 
   CompactString(const CompactString& that);
@@ -594,13 +591,13 @@ inline void CompactString::DeleteRepr(uintptr_t repr) {
        allocated_capacity_for_tag(tag, repr) + offset);
 }
 
-inline CompactString& CompactString::operator=(BytesRef src) {
+inline CompactString& CompactString::operator=(absl::string_view src) {
   if (ABSL_PREDICT_TRUE(src.size() <= capacity())) {
     set_size(src.size());
     // Use `memmove()` to support assigning from a substring of `*this`.
     riegeli::null_safe_memmove(data(), src.data(), src.size());
   } else {
-    AssignSlow(absl::string_view(src));
+    AssignSlow(src);
   }
   return *this;
 }

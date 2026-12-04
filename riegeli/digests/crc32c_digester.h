@@ -21,6 +21,8 @@
 #include <cstring>
 #include <limits>
 #include <optional>
+#include <type_traits>
+#include <utility>
 
 #include "absl/base/optimization.h"
 #include "absl/crc/crc32c.h"
@@ -28,6 +30,7 @@
 #include "absl/strings/string_view.h"
 #include "riegeli/base/arithmetic.h"
 #include "riegeli/base/byte_fill.h"
+#include "riegeli/digests/digest_converter.h"
 
 namespace riegeli {
 
@@ -73,6 +76,32 @@ constexpr uint32_t UnmaskCrc32c(uint32_t masked) {
   const uint32_t rotated = masked - delta;
   return (rotated << ror_bits) | (rotated >> (32 - ror_bits));
 }
+
+// `DigestConverterImpl` specializations treating `absl::crc32c_t` as an
+// alternative variant of `uint32_t`.
+
+template <typename From>
+struct DigestConverterImpl<
+    From, absl::crc32c_t,
+    std::enable_if_t<
+        std::conjunction_v<std::negation<std::is_same<From, absl::crc32c_t>>,
+                           HasDigestConverterImpl<From, uint32_t>>>> {
+  static absl::crc32c_t Convert(From digest) {
+    return absl::crc32c_t{
+        DigestConverterImpl<From, uint32_t>::Convert(std::move(digest))};
+  }
+};
+
+template <typename To>
+struct DigestConverterImpl<absl::crc32c_t, To,
+                           std::enable_if_t<std::conjunction_v<
+                               std::negation<std::is_same<To, absl::crc32c_t>>,
+                               HasDigestConverterImpl<uint32_t, To>>>> {
+  static To Convert(absl::crc32c_t digest) {
+    return DigestConverterImpl<uint32_t, To>::Convert(
+        static_cast<uint32_t>(digest));
+  }
+};
 
 // Implementation details follow.
 

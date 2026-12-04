@@ -17,11 +17,9 @@
 
 #include <iosfwd>
 #include <string>
-#include <utility>
 
 #include "absl/log/absl_check.h"
 #include "absl/strings/string_view.h"
-#include "riegeli/base/string_ref.h"
 #include "riegeli/base/types.h"
 
 namespace riegeli {
@@ -34,7 +32,7 @@ class SkippedRegion {
   // Creates a `SkippedRegion` with the given region location and message
   // explaining why the region is invalid.
   explicit SkippedRegion(Position begin, Position end,
-                         StringInitializer message);
+                         absl::string_view message);
 
   SkippedRegion(const SkippedRegion& that) = default;
   SkippedRegion& operator=(const SkippedRegion& that) = default;
@@ -82,8 +80,8 @@ class SkippedRegion {
 // Implementation details follow.
 
 inline SkippedRegion::SkippedRegion(Position begin, Position end,
-                                    StringInitializer message)
-    : begin_(begin), end_(end), message_(std::move(message)) {
+                                    absl::string_view message)
+    : begin_(begin), end_(end), message_(message) {
   ABSL_DCHECK_LE(begin, end)
       << "Failed precondition of SkippedRegion::SkippedRegion: "
          "positions in the wrong order";
