@@ -184,7 +184,7 @@ class Bzip2Reader : public Bzip2ReaderBase {
 
  protected:
   void Done() override;
-  void SetReadAllHintImpl(bool read_all_hint) override;
+  void HintReadAllImpl() override;
   void VerifyEndImpl() override;
 
  private:
@@ -278,9 +278,9 @@ void Bzip2Reader<Src>::Done() {
 }
 
 template <typename Src>
-void Bzip2Reader<Src>::SetReadAllHintImpl(bool read_all_hint) {
-  Bzip2ReaderBase::SetReadAllHintImpl(read_all_hint);
-  if (src_.IsOwning()) src_->SetReadAllHint(read_all_hint);
+void Bzip2Reader<Src>::HintReadAllImpl() {
+  Bzip2ReaderBase::HintReadAllImpl();
+  if (src_.IsOwning() && ABSL_PREDICT_TRUE(ok())) src_->HintReadAll();
 }
 
 template <typename Src>

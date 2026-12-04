@@ -17,7 +17,6 @@
 
 #include <stddef.h>
 
-#include <optional>
 #include <utility>
 
 #include "absl/base/attributes.h"
@@ -134,7 +133,7 @@ class WrappingBackwardWriter : public WrappingBackwardWriterBase {
 
  protected:
   void Done() override;
-  void SetWriteSizeHintImpl(std::optional<Position> write_size_hint) override;
+  void HintWriteLengthImpl(Position hinted_length) override;
   bool FlushImpl(FlushType flush_type) override;
 
  private:
@@ -230,11 +229,11 @@ void WrappingBackwardWriter<Dest>::Done() {
 }
 
 template <typename Dest>
-void WrappingBackwardWriter<Dest>::SetWriteSizeHintImpl(
-    std::optional<Position> write_size_hint) {
+void WrappingBackwardWriter<Dest>::HintWriteLengthImpl(Position hinted_length) {
   if (dest_.IsOwning()) {
+    if (ABSL_PREDICT_FALSE(!ok())) return;
     SyncBuffer(*dest_);
-    dest_->SetWriteSizeHint(write_size_hint);
+    dest_->HintWriteLength(hinted_length);
     MakeBuffer(*dest_);
   }
 }

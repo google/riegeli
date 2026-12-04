@@ -262,7 +262,7 @@ class LimitingWriter : public LimitingWriterBase {
 
  protected:
   void Done() override;
-  void SetWriteSizeHintImpl(std::optional<Position> write_size_hint) override;
+  void HintWriteLengthImpl(Position hinted_length) override;
   bool FlushImpl(FlushType flush_type) override;
 
  private:
@@ -384,14 +384,11 @@ void LimitingWriter<Dest>::Done() {
 }
 
 template <typename Dest>
-void LimitingWriter<Dest>::SetWriteSizeHintImpl(
-    std::optional<Position> write_size_hint) {
+void LimitingWriter<Dest>::HintWriteLengthImpl(Position hinted_length) {
   if (dest_.IsOwning() && !exact()) {
+    if (ABSL_PREDICT_FALSE(!ok())) return;
     if (ABSL_PREDICT_FALSE(!SyncBuffer(*dest_))) return;
-    dest_->SetWriteSizeHint(
-        write_size_hint == std::nullopt
-            ? std::nullopt
-            : std::make_optional(UnsignedMin(*write_size_hint, max_length())));
+    dest_->HintWriteLength(UnsignedMin(hinted_length, max_length()));
     MakeBuffer(*dest_);
   }
 }

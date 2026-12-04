@@ -50,8 +50,8 @@ void CordWriterBase::Done() {
 }
 
 inline size_t CordWriterBase::MaxBytesToCopy() const {
-  if (size_hint_ != std::nullopt && pos() < *size_hint_) {
-    return UnsignedClamp(*size_hint_ - pos() - 1,
+  if (hinted_size_ != std::nullopt && pos() < *hinted_size_) {
+    return UnsignedClamp(*hinted_size_ - pos() - 1,
                          cord_internal::kMaxBytesToCopyToEmptyCord,
                          cord_internal::kMaxBytesToCopyToNonEmptyCord);
   }
@@ -145,13 +145,8 @@ inline void CordWriterBase::ShrinkTail(size_t length) {
   }
 }
 
-void CordWriterBase::SetWriteSizeHintImpl(
-    std::optional<Position> write_size_hint) {
-  if (write_size_hint == size_hint_) {
-    size_hint_ = std::nullopt;
-  } else {
-    size_hint_ = SaturatingAdd(pos(), *write_size_hint);
-  }
+void CordWriterBase::HintWriteLengthImpl(Position hinted_length) {
+  hinted_size_ = SaturatingAdd(pos(), hinted_length);
 }
 
 bool CordWriterBase::PushSlow(size_t min_length, size_t recommended_length) {
@@ -166,8 +161,8 @@ bool CordWriterBase::PushSlow(size_t min_length, size_t recommended_length) {
     ExtractTail(dest);
   } else if (pos() == 0) {
     Position needed_length = UnsignedMax(min_length, recommended_length);
-    if (size_hint_ != std::nullopt) {
-      needed_length = UnsignedMax(needed_length, *size_hint_);
+    if (hinted_size_ != std::nullopt) {
+      needed_length = UnsignedMax(needed_length, *hinted_size_);
     }
     if (needed_length <= cord_buffer_.capacity()) {
       // Use the initial capacity of `cord_buffer_`, even if it is smaller than
@@ -183,7 +178,7 @@ bool CordWriterBase::PushSlow(size_t min_length, size_t recommended_length) {
   if (start_to_cursor() >= min_block_size_) SyncBuffer(dest);
   const size_t cursor_index = start_to_cursor();
   const size_t buffer_length = ApplyBufferConstraints(
-      ApplySizeHint(UnsignedMax(start_pos(), min_block_size_), size_hint_,
+      ApplySizeHint(UnsignedMax(start_pos(), min_block_size_), hinted_size_,
                     start_pos()),
       cursor_index + min_length,
       SaturatingAdd(cursor_index, recommended_length), max_block_size_);

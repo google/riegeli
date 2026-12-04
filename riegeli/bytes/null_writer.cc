@@ -57,8 +57,8 @@ inline bool NullWriter::MakeBuffer(size_t min_length,
   return true;
 }
 
-void NullWriter::SetWriteSizeHintImpl(std::optional<Position> write_size_hint) {
-  buffer_sizer_.set_write_size_hint(pos(), write_size_hint);
+void NullWriter::HintWriteLengthImpl(Position hinted_length) {
+  buffer_sizer_.set_hinted_length(pos(), hinted_length);
 }
 
 bool NullWriter::PushSlow(size_t min_length, size_t recommended_length) {
