@@ -165,7 +165,7 @@ inline bool ChunkDecoder::Parse(const ChunkHeader& header, Reader& src,
       } else {
         ChainBackwardWriter<> dest_writer(&dest);
         if (field_projection_.includes_all()) {
-          dest_writer.SetWriteSizeHint(header.decoded_data_size());
+          dest_writer.HintWriteLength(header.decoded_data_size());
         }
         decode_ok = transpose_decoder.Decode(
             header.num_records(), header.decoded_data_size(), field_projection_,

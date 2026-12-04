@@ -18,7 +18,6 @@
 #include <stddef.h>
 
 #include <limits>
-#include <optional>
 #include <utility>
 
 #include "absl/base/attributes.h"
@@ -185,7 +184,7 @@ class PositionShiftingBackwardWriter
 
  protected:
   void Done() override;
-  void SetWriteSizeHintImpl(std::optional<Position> write_size_hint) override;
+  void HintWriteLengthImpl(Position hinted_length) override;
   bool FlushImpl(FlushType flush_type) override;
 
  private:
@@ -322,14 +321,12 @@ void PositionShiftingBackwardWriter<Dest>::Done() {
 }
 
 template <typename Dest>
-void PositionShiftingBackwardWriter<Dest>::SetWriteSizeHintImpl(
-    std::optional<Position> write_size_hint) {
+void PositionShiftingBackwardWriter<Dest>::HintWriteLengthImpl(
+    Position hinted_length) {
   if (dest_.IsOwning()) {
+    if (ABSL_PREDICT_FALSE(!ok())) return;
     SyncBuffer(*dest_);
-    dest_->SetWriteSizeHint(
-        write_size_hint == std::nullopt
-            ? std::nullopt
-            : std::make_optional(SaturatingAdd(base_pos(), *write_size_hint)));
+    dest_->HintWriteLength(hinted_length);
     MakeBuffer(*dest_);
   }
 }

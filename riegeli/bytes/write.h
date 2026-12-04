@@ -73,7 +73,7 @@ ABSL_ATTRIBUTE_ALWAYS_INLINE inline absl::Status WriteInternal(
   DependencyRef<Writer*, Dest> dest_dep(std::forward<Dest>(dest));
   if constexpr (HasStringifiedSize<Srcs...>::value) {
     if (dest_dep.IsOwning()) {
-      dest_dep->SetWriteSizeHint(std::apply(
+      dest_dep->HintWriteLength(std::apply(
           [](const Srcs&... srcs) { return riegeli::StringifiedSize(srcs...); },
           srcs));
     }
@@ -100,7 +100,7 @@ ABSL_ATTRIBUTE_ALWAYS_INLINE inline absl::Status BackwardWriteInternal(
   DependencyRef<BackwardWriter*, Dest> dest_dep(std::forward<Dest>(dest));
   if constexpr (HasStringifiedSize<Srcs...>::value) {
     if (dest_dep.IsOwning()) {
-      dest_dep->SetWriteSizeHint(std::apply(
+      dest_dep->HintWriteLength(std::apply(
           [](const Srcs&... srcs) { return riegeli::StringifiedSize(srcs...); },
           srcs));
     }
