@@ -219,7 +219,7 @@ template <typename Src, typename Dest>
 inline absl::Status ReadAllInternal(Src&& src, Dest& dest, size_t max_length,
                                     size_t* length_read) {
   DependencyRef<Reader*, Src> src_dep(std::forward<Src>(src));
-  if (src_dep.IsOwning()) src_dep->SetReadAllHint(true);
+  if (src_dep.IsOwning()) src_dep->HintReadAll();
   absl::Status status = ReadAllImpl(*src_dep, dest, max_length, length_read);
   if (src_dep.IsOwning()) {
     if (ABSL_PREDICT_TRUE(status.ok())) src_dep->VerifyEnd();
@@ -233,7 +233,7 @@ inline absl::Status ReadAndAppendAllInternal(Src&& src, Dest& dest,
                                              size_t max_length,
                                              size_t* length_read) {
   DependencyRef<Reader*, Src> src_dep(std::forward<Src>(src));
-  if (src_dep.IsOwning()) src_dep->SetReadAllHint(true);
+  if (src_dep.IsOwning()) src_dep->HintReadAll();
   absl::Status status =
       ReadAndAppendAllImpl(*src_dep, dest, max_length, length_read);
   if (src_dep.IsOwning()) {
@@ -262,7 +262,7 @@ inline StatusOrMakerT<read_all_internal::StringViewCallResult<Work>> ReadAll(
     Src&& src, Work&& work, size_t max_length, size_t* length_read) {
   using WorkResult = read_all_internal::StringViewCallResult<Work>;
   DependencyRef<Reader*, Src> src_dep(std::forward<Src>(src));
-  if (src_dep.IsOwning()) src_dep->SetReadAllHint(true);
+  if (src_dep.IsOwning()) src_dep->HintReadAll();
   absl::string_view dest;
   absl::Status status =
       read_all_internal::ReadAllImpl(*src_dep, dest, max_length, length_read);
@@ -295,7 +295,7 @@ template <
 absl::Status ReadAll(Src&& src, char* dest, size_t max_length,
                      size_t* length_read) {
   DependencyRef<Reader*, Src> src_dep(std::forward<Src>(src));
-  if (src_dep.IsOwning()) src_dep->SetReadAllHint(true);
+  if (src_dep.IsOwning()) src_dep->HintReadAll();
   absl::Status status =
       read_all_internal::ReadAllImpl(*src_dep, dest, max_length, length_read);
   if (src_dep.IsOwning()) {

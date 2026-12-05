@@ -141,7 +141,7 @@ class CordBackwardWriterBase : public BackwardWriter {
   void Initialize(absl::Cord* dest, bool prepend);
 
   void Done() override;
-  void SetWriteSizeHintImpl(std::optional<Position> write_size_hint) override;
+  void HintWriteLengthImpl(Position hinted_length) override;
   bool PushSlow(size_t min_length, size_t recommended_length) override;
   using BackwardWriter::WriteSlow;
   bool WriteSlow(ExternalRef src) override;
@@ -166,7 +166,7 @@ class CordBackwardWriterBase : public BackwardWriter {
   // Moves `cord_buffer_`, adjusting buffer pointers if they point to it.
   void MoveCordBuffer(CordBackwardWriterBase& that);
 
-  std::optional<Position> size_hint_;
+  std::optional<Position> hinted_size_;
   // Use `uint32_t` instead of `size_t` to reduce the object size.
   uint32_t min_block_size_ = uint32_t{kDefaultMinBlockSize};
   uint32_t max_block_size_ =
@@ -272,7 +272,7 @@ inline CordBackwardWriterBase::CordBackwardWriterBase(Options options)
 inline CordBackwardWriterBase::CordBackwardWriterBase(
     CordBackwardWriterBase&& that) noexcept
     : BackwardWriter(static_cast<BackwardWriter&&>(that)),
-      size_hint_(that.size_hint_),
+      hinted_size_(that.hinted_size_),
       min_block_size_(that.min_block_size_),
       max_block_size_(that.max_block_size_),
       buffer_(std::move(that.buffer_)) {
@@ -282,7 +282,7 @@ inline CordBackwardWriterBase::CordBackwardWriterBase(
 inline CordBackwardWriterBase& CordBackwardWriterBase::operator=(
     CordBackwardWriterBase&& that) noexcept {
   BackwardWriter::operator=(static_cast<BackwardWriter&&>(that));
-  size_hint_ = that.size_hint_;
+  hinted_size_ = that.hinted_size_;
   min_block_size_ = that.min_block_size_;
   max_block_size_ = that.max_block_size_;
   buffer_ = std::move(that.buffer_);
@@ -292,7 +292,7 @@ inline CordBackwardWriterBase& CordBackwardWriterBase::operator=(
 
 inline void CordBackwardWriterBase::Reset(Closed) {
   BackwardWriter::Reset(kClosed);
-  size_hint_ = std::nullopt;
+  hinted_size_ = std::nullopt;
   min_block_size_ = uint32_t{kDefaultMinBlockSize};
   max_block_size_ =
       uint32_t{absl::CordBuffer::MaximumPayload(kDefaultMaxBlockSize)};
@@ -302,7 +302,7 @@ inline void CordBackwardWriterBase::Reset(Closed) {
 
 inline void CordBackwardWriterBase::Reset(Options options) {
   BackwardWriter::Reset();
-  size_hint_ = std::nullopt;
+  hinted_size_ = std::nullopt;
   min_block_size_ = IntCast<uint32_t>(options.min_block_size());
   max_block_size_ = IntCast<uint32_t>(options.max_block_size());
 }

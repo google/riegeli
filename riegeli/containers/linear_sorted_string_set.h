@@ -841,7 +841,7 @@ template <
     std::enable_if_t<TargetRefSupportsDependency<Writer*, Dest>::value, int>>
 inline absl::Status LinearSortedStringSet::Encode(Dest&& dest) const {
   DependencyRef<Writer*, Dest> dest_dep(std::forward<Dest>(dest));
-  if (dest_dep.IsOwning()) dest_dep->SetWriteSizeHint(EncodedSize());
+  if (dest_dep.IsOwning()) dest_dep->HintWriteLength(EncodedSize());
   absl::Status status = EncodeImpl(*dest_dep);
   if (dest_dep.IsOwning()) {
     if (ABSL_PREDICT_FALSE(!dest_dep->Close())) {
@@ -857,7 +857,7 @@ template <
 inline absl::Status LinearSortedStringSet::Decode(Src&& src,
                                                   DecodeOptions options) {
   DependencyRef<Reader*, Src> src_dep(std::forward<Src>(src));
-  if (src_dep.IsOwning()) src_dep->SetReadAllHint(true);
+  if (src_dep.IsOwning()) src_dep->HintReadAll();
   absl::Status status = DecodeImpl(*src_dep, options);
   if (src_dep.IsOwning()) {
     if (ABSL_PREDICT_TRUE(status.ok())) src_dep->VerifyEnd();
