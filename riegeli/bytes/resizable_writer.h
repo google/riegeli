@@ -129,7 +129,7 @@ class ResizableWriterBase : public Writer {
   virtual bool GrowDestUnderCapacityAndMakeBuffer(size_t min_length) = 0;
 
   void Done() override;
-  void SetWriteSizeHintImpl(std::optional<Position> write_size_hint) override;
+  void HintWriteLengthImpl(Position hinted_length) override;
   bool PushSlow(size_t min_length, size_t recommended_length) override;
   using Writer::WriteSlow;
   bool WriteSlow(absl::string_view src) override;
