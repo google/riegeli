@@ -17,7 +17,7 @@
 
 #include <stddef.h>
 
-#include <optional>
+#include <limits>
 #include <tuple>
 #include <type_traits>
 #include <utility>
@@ -231,7 +231,8 @@ class DigestingWriter : public DigestingWriterBase {
   bool WriteToDigester(absl::string_view src) override {
     return digester_.get().Write(src);
   }
-  void SetWriteSizeHintImpl(std::optional<Position> write_size_hint) override;
+  void PledgeWriteLengthImpl(Position pledged_length) override;
+  void HintWriteLengthImpl(Position hinted_length) override;
   bool FlushImpl(FlushType flush_type) override;
 
  private:
@@ -415,19 +416,51 @@ void DigestingWriter<Digester, Dest>::Done() {
 }
 
 template <typename Digester, typename Dest>
-void DigestingWriter<Digester, Dest>::SetWriteSizeHintImpl(
-    std::optional<Position> write_size_hint) {
+void DigestingWriter<Digester, Dest>::PledgeWriteLengthImpl(
+    Position pledged_length) {
   if (dest_.IsOwning()) {
+    if (ABSL_PREDICT_FALSE(!ok())) return;
     if (ABSL_PREDICT_FALSE(!SyncBuffer(*dest_))) return;
-    dest_->SetWriteSizeHint(write_size_hint);
-    if (digester_.IsOwning()) digester_.get().SetWriteSizeHint(write_size_hint);
+    dest_->PledgeWriteLength(pledged_length);
+    if (digester_.IsOwning()) digester_.get().PledgeWriteLength(pledged_length);
+    MakeBuffer(*dest_);
+    if (digester_.IsOwning()) {
+      if (absl::Status status = digester_.get().status();
+          ABSL_PREDICT_FALSE(!status.ok())) {
+        Fail(std::move(status));
+      }
+    }
+  } else if (digester_.IsOwning()) {
+    if (ABSL_PREDICT_FALSE(!ok())) return;
+    // Include buffered bytes not yet written to `digester_`.
+    if (ABSL_PREDICT_FALSE(pledged_length >
+                           std::numeric_limits<Position>::max() -
+                               Position{start_to_cursor()})) {
+      FailOverflow();
+      return;
+    }
+    digester_.get().PledgeWriteLength(Position{start_to_cursor()} +
+                                      pledged_length);
+    if (absl::Status status = digester_.get().status();
+        ABSL_PREDICT_FALSE(!status.ok())) {
+      Fail(std::move(status));
+    }
+  }
+}
+
+template <typename Digester, typename Dest>
+void DigestingWriter<Digester, Dest>::HintWriteLengthImpl(
+    Position hinted_length) {
+  if (dest_.IsOwning()) {
+    if (ABSL_PREDICT_FALSE(!ok())) return;
+    if (ABSL_PREDICT_FALSE(!SyncBuffer(*dest_))) return;
+    dest_->HintWriteLength(hinted_length);
+    if (digester_.IsOwning()) digester_.get().HintWriteLength(hinted_length);
     MakeBuffer(*dest_);
   } else if (digester_.IsOwning()) {
-    digester_.get().SetWriteSizeHint(
-        write_size_hint == std::nullopt
-            ? std::nullopt
-            : std::make_optional(SaturatingAdd(Position{start_to_cursor()},
-                                               *write_size_hint)));
+    if (ABSL_PREDICT_FALSE(!ok())) return;
+    digester_.get().HintWriteLength(
+        SaturatingAdd(Position{start_to_cursor()}, hinted_length));
   }
 }
 
@@ -463,7 +496,7 @@ inline DesiredDigestType DigestFromImpl(std::tuple<Srcs...> srcs,
       std::forward<Digester>(digester));
   if constexpr (HasStringifiedSize<Srcs...>::value) {
     if (digester_dep.IsOwning()) {
-      digester_dep.get().SetWriteSizeHint(std::apply(
+      digester_dep.get().HintWriteLength(std::apply(
           [](const Srcs&... srcs) { return riegeli::StringifiedSize(srcs...); },
           srcs));
     }
@@ -487,7 +520,7 @@ inline DesiredDigestType DigestFromImpl(std::tuple<Srcs...> srcs,
   DigestingWriter<TargetRefT<Digester>, NullWriter> writer(
       std::forward<Digester>(digester));
   if constexpr (HasStringifiedSize<Srcs...>::value) {
-    writer.SetWriteSizeHint(std::apply(
+    writer.HintWriteLength(std::apply(
         [](const Srcs&... srcs) { return riegeli::StringifiedSize(srcs...); },
         srcs));
   }

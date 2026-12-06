@@ -17,7 +17,6 @@
 
 #include <stddef.h>
 
-#include <optional>
 #include <type_traits>
 #include <utility>
 
@@ -104,8 +103,11 @@ class WrappingDigester {
     base_.Reset(riegeli::Maker(std::forward<Args>(args)...));
   }
 
-  void SetWriteSizeHint(std::optional<Position> write_size_hint) {
-    if (base_.IsOwning()) base_.get().SetWriteSizeHint(write_size_hint);
+  void PledgeWriteLength(Position pledged_length) {
+    if (base_.IsOwning()) base_.get().PledgeWriteLength(pledged_length);
+  }
+  void HintWriteLength(Position hinted_length) {
+    if (base_.IsOwning()) base_.get().HintWriteLength(hinted_length);
   }
 
   bool Write(absl::string_view src) { return base_.get().Write(src); }
