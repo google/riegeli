@@ -331,11 +331,11 @@ std::string GcsObject::uri() const {
   std::string uri;
   if (ABSL_PREDICT_TRUE(ok())) {
     StringWriter<> writer(&uri);
-    writer.SetWriteSizeHint(
-        kUriPrefix.size() + bucket_name().size() + 1 + object_name().size() +
-        (generation() == std::nullopt
-             ? 0
-             : 1 + riegeli::StringifiedSize(*generation())));
+    writer.HintWriteLength(kUriPrefix.size() + bucket_name().size() + 1 +
+                           object_name().size() +
+                           (generation() == std::nullopt
+                                ? 0
+                                : 1 + riegeli::StringifiedSize(*generation())));
     WriteTo(writer);
     writer.Close();
   }

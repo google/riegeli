@@ -56,10 +56,10 @@ namespace riegeli {
 // source.
 class Reader : public Object {
  public:
-  // If `read_all_hint` is `true`, hints that all remaining bytes will be read
-  // sequentially, then `VerifyEndAndClose()` will be called. This also
-  // indicates that reading ahead more than immediately needed is acceptable,
-  // as if `ToleratesReadingAhead()` was `true`.
+  // Hints that all remaining bytes will be read sequentially, then
+  // `VerifyEndAndClose()` will be called. This also indicates that reading
+  // ahead more than immediately needed is acceptable, as if
+  // `ToleratesReadingAhead()` was `true`.
   //
   // This may improve performance and memory usage:
   //  * More data than immediately needed may be read ahead, with
@@ -72,9 +72,9 @@ class Reader : public Object {
   // If the hint turns out to not match reality, nothing breaks, assuming that
   // reading ahead more than immediately needed is acceptable.
   //
-  // `SetReadAllHint()` is usually be called from the same abstraction layer
-  // which later calls `VerifyEndAndClose()`.
-  void SetReadAllHint(bool read_all_hint);
+  // `HintReadAll()` is usually called from the same abstraction layer which
+  // later calls `VerifyEndAndClose()`.
+  void HintReadAll();
 
   // Verifies that the source ends at the current position, failing the `Reader`
   // with an `absl::InvalidArgumentError()` if not. Closes the `Reader`.
@@ -527,8 +527,8 @@ class Reader : public Object {
   // By default is implemented in terms of `Pull()`.
   virtual void VerifyEndImpl();
 
-  // Implementation of `SetReadAllHint()`.
-  virtual void SetReadAllHintImpl(bool /*read_all_hint*/) {}
+  // Implementation of `HintReadAll()`.
+  virtual void HintReadAllImpl() {}
 
   // Implementation of the slow part of `Pull()`.
   //
@@ -719,9 +719,7 @@ inline bool Reader::VerifyEndAndClose() {
 
 inline void Reader::VerifyEnd() { VerifyEndImpl(); }
 
-inline void Reader::SetReadAllHint(bool read_all_hint) {
-  SetReadAllHintImpl(read_all_hint);
-}
+inline void Reader::HintReadAll() { HintReadAllImpl(); }
 
 inline bool Reader::Pull(size_t min_length, size_t recommended_length) {
   if (ABSL_PREDICT_TRUE(available() >= min_length)) return true;

@@ -41,7 +41,7 @@ Compressor::Compressor(CompressorOptions compressor_options,
                        TuningOptions tuning_options)
     : compressor_options_(compressor_options), tuning_options_(tuning_options) {
   Initialize();
-  SetWriteSizeHint();
+  HintWriteLength();
 }
 
 void Compressor::Clear(TuningOptions tuning_options) {
@@ -52,7 +52,7 @@ void Compressor::Clear(TuningOptions tuning_options) {
 void Compressor::Clear() {
   Object::Reset();
   Initialize();
-  SetWriteSizeHint();
+  HintWriteLength();
 }
 
 inline void Compressor::Initialize() {
@@ -84,10 +84,14 @@ inline void Compressor::Initialize() {
   ABSL_UNREACHABLE();
 }
 
-inline void Compressor::SetWriteSizeHint() {
-  writer_->SetWriteSizeHint(tuning_options_.pledged_size() != std::nullopt
-                                ? tuning_options_.pledged_size()
-                                : tuning_options_.size_hint());
+inline void Compressor::HintWriteLength() {
+  if (const std::optional<Position> size_hint =
+          tuning_options_.pledged_size() != std::nullopt
+              ? tuning_options_.pledged_size()
+              : tuning_options_.size_hint();
+      size_hint != std::nullopt) {
+    writer_->HintWriteLength(*size_hint);
+  }
 }
 
 bool Compressor::EncodeAndClose(Writer& dest) {

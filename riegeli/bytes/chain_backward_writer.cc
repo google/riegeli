@@ -16,7 +16,6 @@
 
 #include <stddef.h>
 
-#include <optional>
 #include <utility>
 
 #include "absl/base/optimization.h"
@@ -51,14 +50,9 @@ inline void ChainBackwardWriterBase::MakeBuffer(Chain& dest, size_t min_length,
   set_buffer(buffer.data(), buffer.size());
 }
 
-void ChainBackwardWriterBase::SetWriteSizeHintImpl(
-    std::optional<Position> write_size_hint) {
-  if (write_size_hint == std::nullopt) {
-    options_.set_size_hint(std::nullopt);
-  } else {
-    options_.set_size_hint(
-        SaturatingIntCast<size_t>(SaturatingAdd(pos(), *write_size_hint)));
-  }
+void ChainBackwardWriterBase::HintWriteLengthImpl(Position hinted_length) {
+  options_.set_size_hint(
+      SaturatingIntCast<size_t>(SaturatingAdd(pos(), hinted_length)));
 }
 
 bool ChainBackwardWriterBase::PushSlow(size_t min_length,

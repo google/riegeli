@@ -101,22 +101,21 @@ class Writer : public Object {
   // The implementation in this class adds an assertion.
   bool Close();
 
-  // If `write_size_hint` is not `std::nullopt`, hints that this amount of data
-  // will be written sequentially from the current position, then `Close()` will
-  // be called.
+  // Hints that `hinted_length` bytes will be written sequentially from the
+  // current position, then `Close()` will be called.
   //
   // This may improve performance and memory usage:
-  //  * Larger buffer sizes may be used before reaching the size hint, and
-  //    a smaller buffer size may be used when reaching the size hint.
+  //  * Larger buffer sizes may be used before reaching the length hint, and
+  //    a smaller buffer size may be used when reaching the length hint.
   //  * This hint may be propagated to owned destinations.
   //  * Other consequences are possible.
   //
   // If the hint turns out to not match reality, nothing breaks. It is better if
-  // `write_size_hint` is slightly too large than slightly too small.
+  // `hinted_length` is slightly too large than slightly too small.
   //
-  // `SetWriteSizeHint()` is usually be called from the same abstraction layer
-  // which later calls `Close()`.
-  void SetWriteSizeHint(std::optional<Position> write_size_hint);
+  // `HintWriteLength()` is usually called from the same abstraction layer which
+  // later calls `Close()`.
+  void HintWriteLength(Position hinted_length);
 
   // Ensures that enough space is available in the buffer: if less than
   // `min_length` of space is available, pushes previously written data to the
@@ -430,9 +429,8 @@ class Writer : public Object {
   // size or if `start_pos()` would overflow.
   ABSL_ATTRIBUTE_COLD bool FailOverflow();
 
-  // Implementation of `SetWriteSizeHint()`.
-  virtual void SetWriteSizeHintImpl(
-      std::optional<Position> /*write_size_hint*/) {}
+  // Implementation of `HintWriteLength()`.
+  virtual void HintWriteLengthImpl([[maybe_unused]] Position hinted_length) {}
 
   // Implementation of the slow part of `Push()`.
   //
@@ -614,9 +612,9 @@ inline void Writer::Done() {
   set_buffer();
 }
 
-inline void Writer::SetWriteSizeHint(std::optional<Position> write_size_hint) {
+inline void Writer::HintWriteLength(Position hinted_length) {
   AssertInitialized(start(), start_to_cursor());
-  SetWriteSizeHintImpl(write_size_hint);
+  HintWriteLengthImpl(hinted_length);
 }
 
 inline bool Writer::Push(size_t min_length, size_t recommended_length) {
