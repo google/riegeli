@@ -1100,7 +1100,7 @@ absl::Status SerializedMessageReaderType<
                                                            Context&... context)
     const {
   DependencyRef<Reader*, Src> src_dep(std::forward<Src>(src));
-  if (src_dep.IsOwning()) src_dep->SetReadAllHint(true);
+  if (src_dep.IsOwning()) src_dep->HintReadAll();
 
   absl::Status status;
   if constexpr (std::disjunction_v<serialized_message_reader_internal::

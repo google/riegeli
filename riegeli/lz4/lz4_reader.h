@@ -275,7 +275,7 @@ class Lz4Reader : public Lz4ReaderBase {
 
  protected:
   void Done() override;
-  void SetReadAllHintImpl(bool read_all_hint) override;
+  void HintReadAllImpl() override;
   void VerifyEndImpl() override;
 
  private:
@@ -405,9 +405,9 @@ void Lz4Reader<Src>::Done() {
 }
 
 template <typename Src>
-void Lz4Reader<Src>::SetReadAllHintImpl(bool read_all_hint) {
-  Lz4ReaderBase::SetReadAllHintImpl(read_all_hint);
-  if (src_.IsOwning()) src_->SetReadAllHint(read_all_hint);
+void Lz4Reader<Src>::HintReadAllImpl() {
+  Lz4ReaderBase::HintReadAllImpl();
+  if (src_.IsOwning() && ABSL_PREDICT_TRUE(ok())) src_->HintReadAll();
 }
 
 template <typename Src>
