@@ -81,7 +81,7 @@ class ABSL_ATTRIBUTE_TRIVIAL_ABI CompactString
   struct absl_container_eq;
 
   static constexpr size_t max_size() {
-    return std::numeric_limits<size_t>::max() - 2 * sizeof(size_t);
+    return size_t{std::numeric_limits<ptrdiff_t>::max()};
   }
 
   // Creates an empty `CompactString`.

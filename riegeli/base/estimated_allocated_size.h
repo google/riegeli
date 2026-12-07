@@ -30,8 +30,11 @@ namespace riegeli {
 inline size_t EstimatedAllocatedSize(size_t requested_size) {
   // Placeholder for asking the memory manager, which might be possible on some
   // platforms.
-  return RoundUp<2 * sizeof(void*)>(
-      UnsignedMax(requested_size, 4 * sizeof(void*)));
+  //
+  // `UnsignedMax()` protects against `RoundUp()` overflow.
+  return UnsignedMax(RoundUp<2 * sizeof(void*)>(
+                         UnsignedMax(requested_size, 4 * sizeof(void*))),
+                     requested_size);
 }
 
 // Returns the estimated size which was allocated at `ptr` when requested to
@@ -44,7 +47,7 @@ inline size_t EstimatedAllocatedSize(const void* /*ptr*/,
 
 // A deterministic variant of `EstimatedAllocatedSize()`, useful for testing.
 inline size_t EstimatedAllocatedSizeForTesting(size_t requested_size) {
-  return 16 + requested_size;
+  return SaturatingAdd(requested_size, size_t{16});
 }
 
 }  // namespace riegeli

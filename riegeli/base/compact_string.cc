@@ -32,8 +32,8 @@ namespace riegeli {
 void CompactString::AssignSlow(absl::string_view src) {
   const size_t old_capacity = capacity();
   DeleteRepr(std::exchange(
-      repr_,
-      MakeRepr(src, UnsignedMax(src.size(), old_capacity + old_capacity / 2))));
+      repr_, MakeRepr(src, UnsignedClamp(old_capacity + old_capacity / 2,
+                                         src.size(), max_size()))));
 }
 
 void CompactString::AssignSlow(const CompactString& that) {
@@ -72,7 +72,8 @@ uintptr_t CompactString::MakeReprSlow(size_t size, size_t capacity) {
     static_assert(sizeof(size_t) % 4 == 0, "Unsupported size_t size");
     ABSL_CHECK_LE(capacity, max_size()) << "CompactString capacity overflow";
     const size_t requested =
-        EstimatedAllocatedSize(capacity + 2 * sizeof(size_t));
+        UnsignedMin(EstimatedAllocatedSize(capacity + 2 * sizeof(size_t)),
+                    max_size() + 2 * sizeof(size_t));
     repr =
         reinterpret_cast<uintptr_t>(Allocate(requested) + 2 * sizeof(size_t));
     set_allocated_capacity<size_t>(requested - 2 * sizeof(size_t), repr);
@@ -97,7 +98,8 @@ char* CompactString::ResizeSlow(size_t new_size, size_t min_capacity,
       << "Inline representation has a fixed capacity, so reallocation is never "
          "needed when the new capacity can use inline representation";
   const uintptr_t new_repr = MakeReprSlow(
-      new_size, UnsignedMax(min_capacity, old_capacity + old_capacity / 2));
+      new_size,
+      UnsignedClamp(old_capacity + old_capacity / 2, min_capacity, max_size()));
   char* ptr = allocated_data(new_repr);
   std::memcpy(ptr, data(), used_size);
   ptr += used_size;
@@ -129,7 +131,8 @@ void CompactString::ShrinkToFitSlow() {
     size = allocated_size<size_t>();
     if (size > 0xffff &&
         allocated_capacity<size_t>() + 2 * sizeof(size_t) <=
-            EstimatedAllocatedSize(size + 2 * sizeof(size_t))) {
+            UnsignedMin(EstimatedAllocatedSize(size + 2 * sizeof(size_t)),
+                        max_size() + 2 * sizeof(size_t))) {
       return;
     }
   } else {
@@ -159,7 +162,8 @@ void CompactString::AppendSlow(absl::string_view src) {
       << "Inline representation has a fixed capacity, so reallocation is never "
          "needed when the new capacity can use inline representation";
   const uintptr_t new_repr = MakeReprSlow(
-      new_size, UnsignedMax(new_size, old_capacity + old_capacity / 2));
+      new_size,
+      UnsignedClamp(old_capacity + old_capacity / 2, new_size, max_size()));
   char* ptr = allocated_data(new_repr);
   std::memcpy(ptr, data(), old_size);
   ptr += old_size;
