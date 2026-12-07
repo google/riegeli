@@ -77,6 +77,8 @@ class CordWriterBase : public Writer {
     // This is used initially, while the destination is small.
     //
     // Default: `kDefaultMinBlockSize` (512).
+    static constexpr size_t kDefaultMinBlockSize =
+        riegeli::kDefaultMinBlockSize;
     Options& set_min_block_size(size_t min_block_size) &
         ABSL_ATTRIBUTE_LIFETIME_BOUND {
       min_block_size_ = UnsignedMin(min_block_size, uint32_t{1} << 31);
@@ -93,7 +95,9 @@ class CordWriterBase : public Writer {
     // This is for performance tuning, not a guarantee: does not apply to
     // objects allocated separately and then written to this `CordWriter`.
     //
-    // Default: `kDefaultMaxBlockSize - 13` (65523).
+    // Default: `kDefaultMaxBlockSize` (65523).
+    static constexpr size_t kDefaultMaxBlockSize =
+        absl::CordBuffer::MaximumPayload(riegeli::kDefaultMaxBlockSize);
     Options& set_max_block_size(size_t max_block_size) &
         ABSL_ATTRIBUTE_LIFETIME_BOUND {
       ABSL_DCHECK_GT(max_block_size, 0u)
@@ -123,8 +127,7 @@ class CordWriterBase : public Writer {
     bool append_ = false;
     // Use `uint32_t` instead of `size_t` to reduce the object size.
     uint32_t min_block_size_ = uint32_t{kDefaultMinBlockSize};
-    uint32_t max_block_size_ =
-        uint32_t{absl::CordBuffer::MaximumPayload(kDefaultMaxBlockSize)};
+    uint32_t max_block_size_ = uint32_t{kDefaultMaxBlockSize};
   };
 
   // Returns the `absl::Cord` being written to. Unchanged by `Close()`.
@@ -203,9 +206,8 @@ class CordWriterBase : public Writer {
 
   std::optional<Position> size_hint_;
   // Use `uint32_t` instead of `size_t` to reduce the object size.
-  uint32_t min_block_size_ = uint32_t{kDefaultMinBlockSize};
-  uint32_t max_block_size_ =
-      uint32_t{absl::CordBuffer::MaximumPayload(kDefaultMaxBlockSize)};
+  uint32_t min_block_size_ = uint32_t{Options::kDefaultMinBlockSize};
+  uint32_t max_block_size_ = uint32_t{Options::kDefaultMaxBlockSize};
 
   // Buffered data to be appended, in either `cord_buffer_` or `buffer_`.
   absl::CordBuffer cord_buffer_;
@@ -351,9 +353,8 @@ inline CordWriterBase& CordWriterBase::operator=(
 inline void CordWriterBase::Reset(Closed) {
   Writer::Reset(kClosed);
   size_hint_ = std::nullopt;
-  min_block_size_ = uint32_t{kDefaultMinBlockSize};
-  max_block_size_ =
-      uint32_t{absl::CordBuffer::MaximumPayload(kDefaultMaxBlockSize)};
+  min_block_size_ = uint32_t{Options::kDefaultMinBlockSize};
+  max_block_size_ = uint32_t{Options::kDefaultMaxBlockSize};
   cord_buffer_ = absl::CordBuffer();
   buffer_ = Buffer();
   tail_.reset();

@@ -114,6 +114,8 @@ class Chain : public WithCompare<Chain, absl::string_view> {
     // This is used initially, while the destination is small.
     //
     // Default: `kDefaultMinBlockSize` (512).
+    static constexpr size_t kDefaultMinBlockSize =
+        riegeli::kDefaultMinBlockSize;
     Options& set_min_block_size(size_t min_block_size) &
         ABSL_ATTRIBUTE_LIFETIME_BOUND {
       min_block_size_ = UnsignedMin(min_block_size, uint32_t{1} << 31);
@@ -131,6 +133,8 @@ class Chain : public WithCompare<Chain, absl::string_view> {
     // objects allocated separately and then appended to this `Chain`.
     //
     // Default: `kDefaultMaxBlockSize` (64K).
+    static constexpr size_t kDefaultMaxBlockSize =
+        riegeli::kDefaultMaxBlockSize;
     Options& set_max_block_size(size_t max_block_size) &
         ABSL_ATTRIBUTE_LIFETIME_BOUND {
       ABSL_DCHECK_GT(max_block_size, 0u)

@@ -29,7 +29,6 @@
 #include "absl/strings/cord.h"
 #include "absl/strings/string_view.h"
 #include "riegeli/base/arithmetic.h"
-#include "riegeli/base/buffering.h"
 #include "riegeli/base/byte_fill.h"
 #include "riegeli/base/chain.h"
 #include "riegeli/base/dependency.h"
@@ -77,6 +76,8 @@ class ChainWriterBase : public Writer {
     // This is used initially, while the destination is small.
     //
     // Default: `kDefaultMinBlockSize` (512).
+    static constexpr size_t kDefaultMinBlockSize =
+        Chain::Options::kDefaultMinBlockSize;
     Options& set_min_block_size(size_t min_block_size) &
         ABSL_ATTRIBUTE_LIFETIME_BOUND {
       min_block_size_ = UnsignedMin(min_block_size, uint32_t{1} << 31);
@@ -94,6 +95,8 @@ class ChainWriterBase : public Writer {
     // objects allocated separately and then written to this `ChainWriter`.
     //
     // Default: `kDefaultMaxBlockSize` (64K).
+    static constexpr size_t kDefaultMaxBlockSize =
+        Chain::Options::kDefaultMaxBlockSize;
     Options& set_max_block_size(size_t max_block_size) &
         ABSL_ATTRIBUTE_LIFETIME_BOUND {
       ABSL_DCHECK_GT(max_block_size, 0u)
