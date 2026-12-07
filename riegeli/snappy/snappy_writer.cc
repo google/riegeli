@@ -35,6 +35,7 @@
 #include "riegeli/base/null_safe_memcpy.h"
 #include "riegeli/base/status.h"
 #include "riegeli/base/types.h"
+#include "riegeli/bytes/buffer_options.h"
 #include "riegeli/bytes/chain_reader.h"
 #include "riegeli/bytes/reader.h"
 #include "riegeli/bytes/writer.h"

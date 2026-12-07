@@ -298,7 +298,6 @@ cc_library(
     hdrs = ["buffer_options.h"],
     deps = [
         "//riegeli/base:arithmetic",
-        "//riegeli/base:buffering",
         "//riegeli/base:types",
         "@com_google_absl//absl/base:core_headers",
         "@com_google_absl//absl/log:absl_check",
@@ -1055,6 +1054,7 @@ cc_library(
     srcs = ["cord_writer.cc"],
     hdrs = ["cord_writer.h"],
     deps = [
+        ":buffer_options",
         ":cord_reader",
         ":reader",
         ":writer",
@@ -1083,6 +1083,7 @@ cc_library(
     hdrs = ["cord_backward_writer.h"],
     deps = [
         ":backward_writer",
+        ":buffer_options",
         "//riegeli/base:arithmetic",
         "//riegeli/base:buffer",
         "//riegeli/base:buffering",

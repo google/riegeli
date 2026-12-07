@@ -24,7 +24,6 @@
 #include "absl/base/attributes.h"
 #include "absl/base/nullability.h"
 #include "absl/strings/string_view.h"
-#include "riegeli/base/types.h"
 
 ABSL_POINTERS_DEFAULT_NONNULL
 
@@ -39,16 +38,14 @@ void WritePadding(std::ostream& dest, size_t length, char fill);
 // `length` is the number of characters in the value. `callback()` is called
 // to write the value; it should use unformatted output, i.e. `dest.write()`.
 template <typename Callback>
-void WriteWithPadding(std::ostream& dest, Position length,
-                      Callback&& callback) {
+void WriteWithPadding(std::ostream& dest, size_t length, Callback&& callback) {
   std::ostream::sentry sentry(dest);
   if (sentry) {
     size_t left_pad = 0;
     size_t right_pad = 0;
     if (dest.width() > 0) {
       if (static_cast<size_t>(dest.width()) > length) {
-        const size_t pad =
-            static_cast<size_t>(dest.width()) - static_cast<size_t>(length);
+        const size_t pad = static_cast<size_t>(dest.width()) - length;
         if ((dest.flags() & dest.adjustfield) == dest.left) {
           right_pad = pad;
         } else {

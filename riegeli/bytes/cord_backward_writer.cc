@@ -34,6 +34,7 @@
 #include "riegeli/base/null_safe_memcpy.h"
 #include "riegeli/base/types.h"
 #include "riegeli/bytes/backward_writer.h"
+#include "riegeli/bytes/buffer_options.h"
 
 namespace riegeli {
 

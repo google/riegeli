@@ -175,14 +175,15 @@ class Chain : public WithCompare<Chain, absl::string_view> {
   static constexpr size_t kAnyLength = std::numeric_limits<size_t>::max();
 
   static constexpr size_t kMaxBytesToCopyToEmpty = kMaxShortDataSize;
+  static constexpr size_t kMaxBytesToCopyToNonEmpty = 511;
 
   size_t MaxBytesToCopy(Options options = Options()) const {
     if (options.size_hint() != std::nullopt && size() < *options.size_hint()) {
       return UnsignedClamp(*options.size_hint() - size() - 1,
-                           kMaxBytesToCopyToEmpty, kMaxBytesToCopy);
+                           kMaxBytesToCopyToEmpty, kMaxBytesToCopyToNonEmpty);
     }
     if (empty()) return kMaxBytesToCopyToEmpty;
-    return kMaxBytesToCopy;
+    return kMaxBytesToCopyToNonEmpty;
   }
 
   // Allocated size of an external block containing an external object of type

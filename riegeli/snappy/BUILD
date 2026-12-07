@@ -49,6 +49,7 @@ cc_library(
         "//riegeli/base:object",
         "//riegeli/base:status",
         "//riegeli/base:types",
+        "//riegeli/bytes:buffer_options",
         "//riegeli/bytes:chain_reader",
         "//riegeli/bytes:reader",
         "//riegeli/bytes:writer",

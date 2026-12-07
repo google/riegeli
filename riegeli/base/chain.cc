@@ -1101,13 +1101,14 @@ inline size_t Chain::NewBlockCapacity(size_t replaced_length, size_t min_length,
          "length to replace greater than current size";
   ABSL_DCHECK_LE(min_length, RawBlock::kMaxCapacity - replaced_length)
       << "Chain block capacity overflow";
+  size_t base_length = UnsignedMax(
+      size_, SaturatingSub(options.min_block_size(), replaced_length));
+  if (options.size_hint() != std::nullopt && size_ <= *options.size_hint()) {
+    base_length = *options.size_hint() - size_;
+  }
   return replaced_length +
-         ApplyBufferConstraints(
-             ApplySizeHint(
-                 UnsignedMax(size_, SaturatingSub(options.min_block_size(),
-                                                  replaced_length)),
-                 options.size_hint(), size_),
-             min_length, recommended_length,
+         UnsignedClamp(
+             UnsignedMax(base_length, recommended_length), min_length,
              SaturatingSub(options.max_block_size(), replaced_length));
 }
 
@@ -1543,7 +1544,7 @@ inline void Chain::AppendCordSlow(CordRef&& src, Options options) {
   absl::Cord::CharIterator iter = src.char_begin();
   while (iter != src.char_end()) {
     const absl::string_view fragment = absl::Cord::ChunkRemaining(iter);
-    if (fragment.size() <= kMaxBytesToCopy) {
+    if (fragment.size() <= kMaxBytesToCopyToNonEmpty) {
       copied_fragments.push_back(fragment);
       copy_options.set_size_hint(*copy_options.size_hint() + fragment.size());
       absl::Cord::Advance(&iter, fragment.size());
@@ -1820,7 +1821,7 @@ void Chain::AppendFrom(absl::Cord::CharIterator& iter, size_t length,
     absl::string_view fragment = absl::Cord::ChunkRemaining(iter);
     fragment = absl::string_view(fragment.data(),
                                  UnsignedMin(fragment.size(), length));
-    if (fragment.size() <= kMaxBytesToCopy) {
+    if (fragment.size() <= kMaxBytesToCopyToNonEmpty) {
       copied_fragments.push_back(fragment);
       copy_options.set_size_hint(*copy_options.size_hint() + fragment.size());
       absl::Cord::Advance(&iter, fragment.size());

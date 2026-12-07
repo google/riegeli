@@ -24,7 +24,6 @@
 #include "absl/strings/cord_buffer.h"
 #include "absl/strings/string_view.h"
 #include "riegeli/base/arithmetic.h"
-#include "riegeli/base/buffering.h"
 
 ABSL_POINTERS_DEFAULT_NONNULL
 
@@ -36,7 +35,7 @@ inline constexpr size_t kFlatOverhead =
 
 // The `block_size` parameter for `absl::CordBuffer::CreateWithCustomLimit()`.
 inline constexpr size_t kCordBufferBlockSize =
-    UnsignedMin(kDefaultMaxBlockSize, absl::CordBuffer::kCustomLimit);
+    UnsignedMin(size_t{64} << 10, absl::CordBuffer::kCustomLimit);
 
 // Maximum usable size supported by `absl::CordBuffer`.
 inline constexpr size_t kCordBufferMaxSize =

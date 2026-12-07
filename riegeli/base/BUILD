@@ -73,7 +73,6 @@ cc_library(
     hdrs = ["stream_utils.h"],
     visibility = ["//riegeli:__subpackages__"],
     deps = [
-        ":types",
         "@com_google_absl//absl/base:core_headers",
         "@com_google_absl//absl/base:nullability",
         "@com_google_absl//absl/strings:string_view",
@@ -107,13 +106,13 @@ cc_library(
     ],
 )
 
+# TODO: Move to riegeli/bytes once Chain is eliminated and buffer,
+# shared_buffer, and sized_shared_buffer move to riegeli/bytes.
 cc_library(
     name = "buffering",
     hdrs = ["buffering.h"],
     visibility = ["//riegeli:__subpackages__"],
     deps = [
-        ":arithmetic",
-        ":types",
         "@com_google_absl//absl/base:core_headers",
         "@com_google_absl//absl/base:nullability",
     ],
@@ -166,7 +165,6 @@ cc_library(
     visibility = ["//riegeli:__subpackages__"],
     deps = [
         ":arithmetic",
-        ":buffering",
         ":string_utils",
         "@com_google_absl//absl/base:nullability",
         "@com_google_absl//absl/numeric:bits",
@@ -433,6 +431,7 @@ cc_library(
     ],
 )
 
+# TODO: Move to riegeli/bytes once buffer is private to Riegeli.
 cc_library(
     name = "shared_buffer",
     srcs = ["shared_buffer.cc"],
@@ -450,6 +449,7 @@ cc_library(
     ],
 )
 
+# TODO: Move to riegeli/bytes once buffer is private to Riegeli.
 cc_library(
     name = "sized_shared_buffer",
     srcs = ["sized_shared_buffer.cc"],
