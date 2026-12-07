@@ -38,9 +38,9 @@
 #include "riegeli/base/maker.h"
 #include "riegeli/base/object.h"
 #include "riegeli/base/sized_shared_buffer.h"
-#include "riegeli/base/types.h"
 #include "riegeli/bytes/buffer_options.h"
 #include "riegeli/bytes/reader.h"
+#include "riegeli/bytes/types.h"
 #include "tensorflow/compiler/xla/tsl/platform/env.h"
 #include "tensorflow/compiler/xla/tsl/platform/file_system.h"
 

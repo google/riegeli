@@ -20,7 +20,7 @@
 
 #include "absl/log/absl_check.h"
 #include "absl/strings/string_view.h"
-#include "riegeli/base/types.h"
+#include "riegeli/bytes/types.h"
 
 namespace riegeli {
 

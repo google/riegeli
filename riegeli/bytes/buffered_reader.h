@@ -24,9 +24,9 @@
 #include "riegeli/base/chain.h"
 #include "riegeli/base/object.h"
 #include "riegeli/base/sized_shared_buffer.h"
-#include "riegeli/base/types.h"
 #include "riegeli/bytes/buffer_options.h"
 #include "riegeli/bytes/reader.h"
+#include "riegeli/bytes/types.h"
 
 namespace riegeli {
 

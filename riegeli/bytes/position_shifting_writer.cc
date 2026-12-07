@@ -32,9 +32,9 @@
 #include "riegeli/base/external_ref.h"
 #include "riegeli/base/object.h"
 #include "riegeli/base/status.h"
-#include "riegeli/base/types.h"
 #include "riegeli/bytes/position_shifting_reader.h"
 #include "riegeli/bytes/reader.h"
+#include "riegeli/bytes/types.h"
 #include "riegeli/bytes/writer.h"
 
 namespace riegeli {

@@ -33,7 +33,7 @@
 #include "riegeli/base/initializer.h"
 #include "riegeli/base/moving_dependency.h"
 #include "riegeli/base/object.h"
-#include "riegeli/base/types.h"
+#include "riegeli/bytes/types.h"
 #include "riegeli/bytes/writer.h"
 
 namespace riegeli {

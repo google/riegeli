@@ -39,10 +39,10 @@
 #include "riegeli/base/initializer.h"
 #include "riegeli/base/object.h"
 #include "riegeli/base/reset.h"
-#include "riegeli/base/types.h"
 #include "riegeli/bytes/buffer_options.h"
 #include "riegeli/bytes/istream_reader.h"
 #include "riegeli/bytes/reader.h"
+#include "riegeli/bytes/types.h"
 #include "riegeli/gcs/gcs_internal.h"
 #include "riegeli/gcs/gcs_object.h"
 

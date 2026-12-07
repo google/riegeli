@@ -32,11 +32,11 @@
 #include "riegeli/base/maker.h"
 #include "riegeli/base/object.h"
 #include "riegeli/base/reset.h"
-#include "riegeli/base/types.h"
 #include "riegeli/bytes/buffer_options.h"
 #include "riegeli/bytes/buffered_reader.h"
 #include "riegeli/bytes/cfile_handle.h"
 #include "riegeli/bytes/file_mode_string.h"
+#include "riegeli/bytes/types.h"
 
 namespace riegeli {
 

@@ -36,7 +36,7 @@
 #include "absl/strings/string_view.h"
 #include "python/riegeli/base/utils.h"
 #include "riegeli/base/arithmetic.h"
-#include "riegeli/base/types.h"
+#include "riegeli/bytes/types.h"
 #include "riegeli/records/record_position.h"
 
 namespace riegeli::python {

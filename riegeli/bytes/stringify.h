@@ -25,7 +25,7 @@
 #include "absl/strings/string_view.h"
 #include "riegeli/base/byte_fill.h"
 #include "riegeli/base/chain.h"
-#include "riegeli/base/types.h"
+#include "riegeli/bytes/types.h"
 #include "riegeli/bytes/write_int_internal.h"
 
 namespace riegeli {

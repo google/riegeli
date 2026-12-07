@@ -78,8 +78,8 @@
 #include "riegeli/base/maker.h"
 #include "riegeli/base/object.h"
 #include "riegeli/base/status.h"
-#include "riegeli/base/types.h"
 #include "riegeli/bytes/chain_reader.h"
+#include "riegeli/bytes/types.h"
 #ifdef _WIN32
 #include "riegeli/bytes/errno_mapping.h"
 #endif

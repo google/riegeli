@@ -29,8 +29,8 @@
 #include "riegeli/base/arithmetic.h"
 #include "riegeli/base/maker.h"
 #include "riegeli/base/status.h"
-#include "riegeli/base/types.h"
 #include "riegeli/bytes/buffered_writer.h"
+#include "riegeli/bytes/types.h"
 #include "riegeli/bytes/writer.h"
 #include "riegeli/bzip2/bzip2_error.h"
 

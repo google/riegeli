@@ -21,7 +21,7 @@
 #include "absl/log/absl_check.h"
 #include "absl/numeric/bits.h"
 #include "riegeli/base/arithmetic.h"
-#include "riegeli/base/types.h"
+#include "riegeli/bytes/types.h"
 
 namespace riegeli {
 

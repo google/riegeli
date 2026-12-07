@@ -42,7 +42,7 @@
 #include "riegeli/base/arithmetic.h"
 #include "riegeli/base/chain.h"
 #include "riegeli/base/compare.h"
-#include "riegeli/base/types.h"
+#include "riegeli/bytes/types.h"
 
 namespace riegeli::python {
 

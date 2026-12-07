@@ -35,7 +35,7 @@
 #include "riegeli/base/external_data.h"
 #include "riegeli/base/iterable.h"
 #include "riegeli/base/shared_buffer.h"
-#include "riegeli/base/types.h"
+#include "riegeli/bytes/types.h"
 
 namespace riegeli {
 

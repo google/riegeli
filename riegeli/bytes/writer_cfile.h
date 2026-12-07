@@ -30,9 +30,9 @@
 #include "absl/strings/string_view.h"
 #include "riegeli/base/dependency.h"
 #include "riegeli/base/initializer.h"
-#include "riegeli/base/types.h"
 #include "riegeli/bytes/cfile_handle.h"
 #include "riegeli/bytes/errno_mapping.h"
+#include "riegeli/bytes/types.h"
 #include "riegeli/bytes/writer.h"
 
 namespace riegeli {

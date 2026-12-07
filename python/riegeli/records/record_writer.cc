@@ -33,7 +33,7 @@
 #include "python/riegeli/bytes/python_writer.h"
 #include "python/riegeli/records/record_position.h"
 #include "riegeli/base/chain.h"
-#include "riegeli/base/types.h"
+#include "riegeli/bytes/types.h"
 #include "riegeli/records/record_writer.h"
 
 namespace riegeli::python {

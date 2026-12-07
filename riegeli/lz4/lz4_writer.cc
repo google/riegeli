@@ -33,9 +33,9 @@
 #include "riegeli/base/arithmetic.h"
 #include "riegeli/base/recycling_pool.h"
 #include "riegeli/base/status.h"
-#include "riegeli/base/types.h"
 #include "riegeli/bytes/buffered_writer.h"
 #include "riegeli/bytes/reader.h"
+#include "riegeli/bytes/types.h"
 #include "riegeli/bytes/writer.h"
 #include "riegeli/lz4/lz4_reader.h"
 

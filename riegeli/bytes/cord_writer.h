@@ -38,7 +38,7 @@
 #include "riegeli/base/initializer.h"
 #include "riegeli/base/maker.h"
 #include "riegeli/base/object.h"
-#include "riegeli/base/types.h"
+#include "riegeli/bytes/types.h"
 #include "riegeli/bytes/writer.h"
 
 namespace riegeli {

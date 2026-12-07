@@ -86,12 +86,6 @@ cc_library(
     deps = ["@com_google_absl//absl/base:nullability"],
 )
 
-cc_library(
-    name = "types",
-    hdrs = ["types.h"],
-    deps = ["@com_google_absl//absl/base:nullability"],
-)
-
 # TODO: Make private to Riegeli.
 cc_library(
     name = "arithmetic",
@@ -532,7 +526,7 @@ cc_library(
         ":global",
         ":iterable",
         ":shared_buffer",
-        ":types",
+        "//riegeli/bytes:types",
         "@com_google_absl//absl/base:core_headers",
         "@com_google_absl//absl/log:absl_check",
         "@com_google_absl//absl/numeric:bits",

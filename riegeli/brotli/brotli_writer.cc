@@ -30,10 +30,10 @@
 #include "riegeli/base/arithmetic.h"
 #include "riegeli/base/shared_ptr.h"
 #include "riegeli/base/status.h"
-#include "riegeli/base/types.h"
 #include "riegeli/brotli/brotli_reader.h"
 #include "riegeli/bytes/buffered_writer.h"
 #include "riegeli/bytes/reader.h"
+#include "riegeli/bytes/types.h"
 #include "riegeli/bytes/writer.h"
 
 namespace riegeli {

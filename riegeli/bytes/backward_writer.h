@@ -40,9 +40,9 @@
 #include "riegeli/base/memory_annotations.h"
 #include "riegeli/base/null_safe_memcpy.h"
 #include "riegeli/base/object.h"
-#include "riegeli/base/types.h"
 #include "riegeli/bytes/restricted_chain_writer.h"
 #include "riegeli/bytes/stringify.h"
+#include "riegeli/bytes/types.h"
 #include "riegeli/bytes/writer.h"
 
 namespace riegeli {

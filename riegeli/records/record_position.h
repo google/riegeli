@@ -31,7 +31,7 @@
 #include "absl/strings/string_view.h"
 #include "riegeli/base/compare.h"
 #include "riegeli/base/shared_ptr.h"
-#include "riegeli/base/types.h"
+#include "riegeli/bytes/types.h"
 #include "riegeli/chunk_encoding/chunk.h"
 
 namespace riegeli {

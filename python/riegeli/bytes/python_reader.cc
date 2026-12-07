@@ -39,8 +39,8 @@
 #include "python/riegeli/base/utils.h"
 #include "riegeli/base/arithmetic.h"
 #include "riegeli/base/global.h"
-#include "riegeli/base/types.h"
 #include "riegeli/bytes/buffered_reader.h"
+#include "riegeli/bytes/types.h"
 
 namespace riegeli::python {
 

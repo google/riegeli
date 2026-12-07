@@ -30,9 +30,9 @@
 #include "riegeli/base/dependency.h"
 #include "riegeli/base/initializer.h"
 #include "riegeli/base/object.h"
-#include "riegeli/base/types.h"
 #include "riegeli/bytes/pullable_reader.h"
 #include "riegeli/bytes/reader.h"
+#include "riegeli/bytes/types.h"
 
 namespace riegeli {
 

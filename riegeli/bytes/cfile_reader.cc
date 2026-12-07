@@ -50,9 +50,9 @@
 #include "riegeli/base/arithmetic.h"
 #include "riegeli/base/global.h"
 #include "riegeli/base/status.h"
-#include "riegeli/base/types.h"
 #include "riegeli/bytes/buffered_reader.h"
 #include "riegeli/bytes/cfile_internal_for_cc.h"
+#include "riegeli/bytes/types.h"
 
 namespace riegeli {
 

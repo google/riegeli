@@ -12,8 +12,8 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-#ifndef RIEGELI_BASE_TYPES_H_
-#define RIEGELI_BASE_TYPES_H_
+#ifndef RIEGELI_BYTES_TYPES_H_
+#define RIEGELI_BYTES_TYPES_H_
 
 #include <stddef.h>
 #include <stdint.h>
@@ -60,4 +60,4 @@ enum class SyncType {
 
 }  // namespace riegeli
 
-#endif  // RIEGELI_BASE_TYPES_H_
+#endif  // RIEGELI_BYTES_TYPES_H_

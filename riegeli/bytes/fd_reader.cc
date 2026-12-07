@@ -68,8 +68,8 @@
 #include "riegeli/base/arithmetic.h"
 #include "riegeli/base/global.h"
 #include "riegeli/base/status.h"
-#include "riegeli/base/types.h"
 #include "riegeli/bytes/buffered_reader.h"
+#include "riegeli/bytes/types.h"
 #ifdef _WIN32
 #include "riegeli/bytes/errno_mapping.h"
 #endif

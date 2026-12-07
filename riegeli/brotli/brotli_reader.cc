@@ -30,9 +30,9 @@
 #include "riegeli/base/arithmetic.h"
 #include "riegeli/base/shared_ptr.h"
 #include "riegeli/base/status.h"
-#include "riegeli/base/types.h"
 #include "riegeli/bytes/pullable_reader.h"
 #include "riegeli/bytes/reader.h"
+#include "riegeli/bytes/types.h"
 
 namespace riegeli {
 

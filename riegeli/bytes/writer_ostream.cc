@@ -29,8 +29,8 @@
 #include "riegeli/base/arithmetic.h"
 #include "riegeli/base/null_safe_memcpy.h"
 #include "riegeli/base/object.h"
-#include "riegeli/base/types.h"
 #include "riegeli/bytes/reader.h"
+#include "riegeli/bytes/types.h"
 #include "riegeli/bytes/writer.h"
 
 namespace riegeli {

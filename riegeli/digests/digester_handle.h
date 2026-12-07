@@ -37,7 +37,7 @@
 #include "riegeli/base/dependency_manager.h"
 #include "riegeli/base/type_erased_ref.h"
 #include "riegeli/base/type_traits.h"
-#include "riegeli/base/types.h"
+#include "riegeli/bytes/types.h"
 #include "riegeli/digests/digest_converter.h"
 
 namespace riegeli {

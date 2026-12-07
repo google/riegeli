@@ -39,8 +39,8 @@
 #include "riegeli/base/memory_annotations.h"
 #include "riegeli/base/null_safe_memcpy.h"
 #include "riegeli/base/status.h"
-#include "riegeli/base/types.h"
 #include "riegeli/bytes/reader.h"
+#include "riegeli/bytes/types.h"
 
 namespace riegeli {
 

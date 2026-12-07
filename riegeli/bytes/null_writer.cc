@@ -28,8 +28,8 @@
 #include "riegeli/base/byte_fill.h"
 #include "riegeli/base/chain.h"
 #include "riegeli/base/external_ref.h"
-#include "riegeli/base/types.h"
 #include "riegeli/bytes/buffer_options.h"
+#include "riegeli/bytes/types.h"
 #include "riegeli/bytes/writer.h"
 
 namespace riegeli {

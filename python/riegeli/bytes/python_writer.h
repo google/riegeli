@@ -31,9 +31,9 @@
 #include "absl/strings/string_view.h"
 #include "python/riegeli/base/utils.h"
 #include "riegeli/base/object.h"
-#include "riegeli/base/types.h"
 #include "riegeli/bytes/buffer_options.h"
 #include "riegeli/bytes/buffered_writer.h"
+#include "riegeli/bytes/types.h"
 
 namespace riegeli::python {
 

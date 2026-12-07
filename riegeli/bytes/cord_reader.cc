@@ -28,10 +28,10 @@
 #include "riegeli/base/arithmetic.h"
 #include "riegeli/base/buffering.h"
 #include "riegeli/base/chain.h"
-#include "riegeli/base/types.h"
 #include "riegeli/bytes/backward_writer.h"
 #include "riegeli/bytes/pullable_reader.h"
 #include "riegeli/bytes/reader.h"
+#include "riegeli/bytes/types.h"
 #include "riegeli/bytes/writer.h"
 
 namespace riegeli {

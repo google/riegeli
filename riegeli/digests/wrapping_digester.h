@@ -30,7 +30,7 @@
 #include "riegeli/base/initializer.h"
 #include "riegeli/base/maker.h"
 #include "riegeli/base/type_traits.h"
-#include "riegeli/base/types.h"
+#include "riegeli/bytes/types.h"
 #include "riegeli/digests/digest_converter.h"
 #include "riegeli/digests/digester_handle.h"
 

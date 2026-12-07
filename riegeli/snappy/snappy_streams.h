@@ -18,8 +18,8 @@
 #include <stddef.h>
 
 #include "absl/log/die_if_null.h"
-#include "riegeli/base/types.h"
 #include "riegeli/bytes/reader.h"
+#include "riegeli/bytes/types.h"
 #include "riegeli/bytes/writer.h"
 #include "snappy-sinksource.h"
 

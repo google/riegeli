@@ -37,7 +37,7 @@
 #include "riegeli/base/arithmetic.h"
 #include "riegeli/base/chain.h"
 #include "riegeli/base/compare.h"
-#include "riegeli/base/types.h"
+#include "riegeli/bytes/types.h"
 #include "riegeli/chunk_encoding/field_projection.h"
 #include "riegeli/records/record_position.h"
 #include "riegeli/records/record_reader.h"

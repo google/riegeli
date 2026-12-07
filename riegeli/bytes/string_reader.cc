@@ -21,8 +21,8 @@
 
 #include "absl/base/optimization.h"
 #include "absl/log/absl_check.h"
-#include "riegeli/base/types.h"
 #include "riegeli/bytes/reader.h"
+#include "riegeli/bytes/types.h"
 
 namespace riegeli {
 

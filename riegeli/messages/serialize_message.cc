@@ -37,11 +37,11 @@
 #include "riegeli/base/chain.h"
 #include "riegeli/base/compact_string.h"
 #include "riegeli/base/string_utils.h"
-#include "riegeli/base/types.h"
 #include "riegeli/bytes/array_writer.h"
 #include "riegeli/bytes/backward_writer.h"
 #include "riegeli/bytes/chain_writer.h"
 #include "riegeli/bytes/cord_writer.h"
+#include "riegeli/bytes/types.h"
 #include "riegeli/bytes/writer.h"
 #include "riegeli/varint/varint_writing.h"
 

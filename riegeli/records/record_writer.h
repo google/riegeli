@@ -42,7 +42,7 @@
 #include "riegeli/base/recycling_pool.h"
 #include "riegeli/base/reset.h"
 #include "riegeli/base/stable_dependency.h"
-#include "riegeli/base/types.h"
+#include "riegeli/bytes/types.h"
 #include "riegeli/bytes/writer.h"
 #include "riegeli/chunk_encoding/compressor_options.h"
 #include "riegeli/chunk_encoding/constants.h"
