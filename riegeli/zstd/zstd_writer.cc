@@ -18,6 +18,7 @@
 //  * `ZSTD_TARGETCBLOCKSIZE_MIN`
 //  * `ZSTD_TARGETCBLOCKSIZE_MAX`
 //  * `ZSTD_c_srcSizeHint`
+//  * `ZSTD_c_stableInBuffer`
 #define ZSTD_STATIC_LINKING_ONLY
 
 #include "riegeli/zstd/zstd_writer.h"
@@ -36,6 +37,7 @@
 #include "riegeli/base/arithmetic.h"
 #include "riegeli/base/recycling_pool.h"
 #include "riegeli/base/status.h"
+#include "riegeli/bytes/buffer_options.h"
 #include "riegeli/bytes/buffered_writer.h"
 #include "riegeli/bytes/reader.h"
 #include "riegeli/bytes/types.h"
@@ -240,6 +242,13 @@ inline bool ZstdWriterBase::WriteInternal(absl::string_view src, Writer& dest,
             next_pos > *pledged_size_ ? " > " : " < ", *pledged_size_)));
       }
     }
+  }
+  if (start_pos() == 0 && end_op == ZSTD_e_end &&
+      src.size() >= BufferOptions::kDefaultMinBufferSize) {
+    // Avoid allocating and copying into an internal input buffer for large
+    // single-shot frames by promising that `src` stays unchanged for the entire
+    // frame. Ignore failure if compression already started.
+    ZSTD_CCtx_setParameter(compressor_.get(), ZSTD_c_stableInBuffer, 1);
   }
   ZSTD_inBuffer input = {src.data(), src.size(), 0};
   for (;;) {
