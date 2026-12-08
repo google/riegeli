@@ -553,26 +553,6 @@ cc_library(
     ],
 )
 
-# TODO: Eliminate.
-cc_library(
-    name = "hybrid_direct_map",
-    srcs = ["hybrid_direct_internal.h"],
-    hdrs = ["hybrid_direct_map.h"],
-    visibility = ["//riegeli:__subpackages__"],
-    deps = [
-        ":arithmetic",
-        ":compare",
-        ":initializer",
-        ":iterable",
-        ":type_traits",
-        "@com_google_absl//absl/base:core_headers",
-        "@com_google_absl//absl/base:nullability",
-        "@com_google_absl//absl/container:flat_hash_map",
-        "@com_google_absl//absl/log:absl_check",
-        "@com_google_absl//absl/log:absl_log",
-    ],
-)
-
 cc_library(
     name = "binary_search",
     hdrs = ["binary_search.h"],

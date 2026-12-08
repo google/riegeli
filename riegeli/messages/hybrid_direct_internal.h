@@ -12,8 +12,8 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-#ifndef RIEGELI_BASE_HYBRID_DIRECT_INTERNAL_H_
-#define RIEGELI_BASE_HYBRID_DIRECT_INTERNAL_H_
+#ifndef RIEGELI_MESSAGES_HYBRID_DIRECT_INTERNAL_H_
+#define RIEGELI_MESSAGES_HYBRID_DIRECT_INTERNAL_H_
 
 #include <stddef.h>
 
@@ -205,6 +205,8 @@ using SizedArray = std::unique_ptr<T[], SizedDeleter<T, supports_abandon>>;
 // is supported, at the cost of some overhead.
 template <typename T, bool supports_abandon = false>
 inline SizedArray<T, supports_abandon> MakeSizedArray(size_t size) {
+  ABSL_DCHECK_LE(size, (SizedDeleter<T, supports_abandon>::max_size()))
+      << "Failed precondition of MakeSizedArray(): array size overflow";
   T* ptr;
   if constexpr (alignof(T) <= __STDCPP_DEFAULT_NEW_ALIGNMENT__) {
     ptr = static_cast<T*>(operator new[](size * sizeof(T)));
@@ -226,6 +228,9 @@ inline SizedArray<T, supports_abandon> MakeSizedArray(size_t size) {
 // is supported, at the cost of some overhead.
 template <typename T, bool supports_abandon = false>
 inline SizedArray<T, supports_abandon> MakeSizedArrayForOverwrite(size_t size) {
+  ABSL_DCHECK_LE(size, (SizedDeleter<T, supports_abandon>::max_size()))
+      << "Failed precondition of MakeSizedArrayForOverwrite(): "
+         "array size overflow";
   T* ptr;
   if constexpr (alignof(T) <= __STDCPP_DEFAULT_NEW_ALIGNMENT__) {
     ptr = static_cast<T*>(operator new[](size * sizeof(T)));
@@ -283,4 +288,4 @@ class IndexIterator : public WithEqual<IndexIterator<Index>> {
 
 }  // namespace riegeli::hybrid_direct_internal
 
-#endif  // RIEGELI_BASE_HYBRID_DIRECT_INTERNAL_H_
+#endif  // RIEGELI_MESSAGES_HYBRID_DIRECT_INTERNAL_H_

@@ -244,15 +244,35 @@ cc_library(
 
 # TODO: Eliminate.
 cc_library(
+    name = "hybrid_direct_map",
+    srcs = ["hybrid_direct_internal.h"],
+    hdrs = ["hybrid_direct_map.h"],
+    visibility = ["//riegeli:__subpackages__"],
+    deps = [
+        "//riegeli/base:arithmetic",
+        "//riegeli/base:compare",
+        "//riegeli/base:initializer",
+        "//riegeli/base:iterable",
+        "//riegeli/base:type_traits",
+        "@com_google_absl//absl/base:core_headers",
+        "@com_google_absl//absl/base:nullability",
+        "@com_google_absl//absl/container:flat_hash_map",
+        "@com_google_absl//absl/log:absl_check",
+        "@com_google_absl//absl/log:absl_log",
+    ],
+)
+
+# TODO: Eliminate.
+cc_library(
     name = "field_handler_map",
     hdrs = ["field_handler_map.h"],
     visibility = ["//riegeli:__subpackages__"],
     deps = [
         ":cord_iterator_span",
+        ":hybrid_direct_map",
         ":serialized_message_reader",
         ":serialized_message_reader_internal",
         "//riegeli/base:arithmetic",
-        "//riegeli/base:hybrid_direct_map",
         "//riegeli/base:initializer",
         "//riegeli/bytes:limiting_reader",
         "@com_google_absl//absl/base:core_headers",

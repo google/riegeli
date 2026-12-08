@@ -12,8 +12,8 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-#ifndef RIEGELI_BASE_HYBRID_DIRECT_MAP_H_
-#define RIEGELI_BASE_HYBRID_DIRECT_MAP_H_
+#ifndef RIEGELI_MESSAGES_HYBRID_DIRECT_MAP_H_
+#define RIEGELI_MESSAGES_HYBRID_DIRECT_MAP_H_
 
 #include <stddef.h>
 
@@ -34,10 +34,10 @@
 #include "absl/log/absl_log.h"
 #include "riegeli/base/arithmetic.h"
 #include "riegeli/base/compare.h"
-#include "riegeli/base/hybrid_direct_internal.h"
 #include "riegeli/base/invoker.h"
 #include "riegeli/base/iterable.h"
 #include "riegeli/base/type_traits.h"
+#include "riegeli/messages/hybrid_direct_internal.h"
 
 ABSL_POINTERS_DEFAULT_NONNULL
 
@@ -775,7 +775,7 @@ void HybridDirectMapImpl<Key, Value, Traits>::Optimize(
     Iterator first, Iterator last, size_t size,
     const KeyProjection& key_projection,
     const ValueProjection& value_projection, size_t direct_capacity) {
-  ABSL_DCHECK_GE(size, 0u)
+  ABSL_DCHECK_GT(size, 0u)
       << "Failed precondition of HybridDirectMapImpl::Optimize(): "
          "an empty map must have been handled before";
   ABSL_CHECK_LE(size, max_size())
@@ -787,7 +787,8 @@ void HybridDirectMapImpl<Key, Value, Traits>::Optimize(
     max_raw_key = UnsignedMax(max_raw_key, raw_key);
   }
   const size_t max_num_direct_keys =
-      UnsignedMax(direct_capacity, size * kInverseMinLoadFactor);
+      UnsignedClamp(direct_capacity, size * kInverseMinLoadFactor,
+                    SizedDeleter<Value* absl_nullable>::max_size());
   size_t direct_values_index;
   if (max_raw_key < max_num_direct_keys) {
     // All keys are suitable for `direct_map_`. `slow_map_` is not used.
@@ -1141,4 +1142,4 @@ bool HybridDirectMapImpl<Key, Value, Traits>::Equal(
 
 }  // namespace riegeli
 
-#endif  // RIEGELI_BASE_HYBRID_DIRECT_MAP_H_
+#endif  // RIEGELI_MESSAGES_HYBRID_DIRECT_MAP_H_
