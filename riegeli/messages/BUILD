@@ -14,7 +14,6 @@ cc_library(
     deps = [
         ":cord_iterator_span",
         "//riegeli/base:arithmetic",
-        "//riegeli/base:buffering",
         "//riegeli/base:chain",
         "//riegeli/base:dependency",
         "//riegeli/bytes:chain_reader",
@@ -40,7 +39,6 @@ cc_library(
     hdrs = ["serialize_message.h"],
     deps = [
         "//riegeli/base:arithmetic",
-        "//riegeli/base:buffering",
         "//riegeli/base:chain",
         "//riegeli/base:compact_string",
         "//riegeli/base:dependency",
@@ -312,7 +310,6 @@ cc_library(
         ":serialize_message",
         "//riegeli/base:any",
         "//riegeli/base:arithmetic",
-        "//riegeli/base:buffering",
         "//riegeli/base:constexpr",
         "//riegeli/bytes:cord_writer",
         "//riegeli/bytes:limiting_reader",
@@ -347,7 +344,6 @@ cc_library(
         ":serialize_message",
         "//riegeli/base:any",
         "//riegeli/base:arithmetic",
-        "//riegeli/base:buffering",
         "//riegeli/bytes:backward_writer",
         "//riegeli/bytes:copy_all",
         "//riegeli/bytes:limiting_reader",

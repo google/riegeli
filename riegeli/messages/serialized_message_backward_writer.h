@@ -164,7 +164,7 @@ class SerializedMessageBackwardWriter {
   // For conjunctions, `requires` gives better error messages than
   // `std::enable_if_t`, indicating the relevant argument.
     requires((IsStringifiable<Values>::value && ...) &&
-             (!std::is_convertible_v<Values &&,
+             (!std::is_convertible_v<Values&&,
                                      const google::protobuf::MessageLite&> &&
               ...))
 #endif
@@ -493,10 +493,10 @@ template <typename... Values
 #endif
           >
 #if __cpp_concepts
-  requires((IsStringifiable<Values>::value && ...) &&
-           (!std::is_convertible_v<Values &&,
-                                   const google::protobuf::MessageLite&> &&
-            ...))
+  requires(
+      (IsStringifiable<Values>::value && ...) &&
+      (!std::is_convertible_v<Values&&, const google::protobuf::MessageLite&> &&
+       ...))
 #endif
 inline absl::Status SerializedMessageBackwardWriter::WriteString(
     int field_number, Values&&... values) {

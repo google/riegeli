@@ -238,7 +238,6 @@ cc_library(
         ":constants",
         ":transpose_internal",
         "//riegeli/base:arithmetic",
-        "//riegeli/base:buffering",
         "//riegeli/base:chain",
         "//riegeli/base:compare",
         "//riegeli/base:external_ref",

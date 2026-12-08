@@ -58,6 +58,14 @@ enum class SyncType {
   kFromProcess = 1,
 };
 
+// When deciding whether to copy an array of bytes or share memory, prefer
+// copying up to this length.
+//
+// Copying can often be done in an inlined fast path. Sharing has more overhead,
+// especially in a virtual slow path, so copying sufficiently short lengths
+// performs better.
+inline constexpr size_t kMaxBytesToCopy = 511;
+
 }  // namespace riegeli
 
 #endif  // RIEGELI_BYTES_TYPES_H_

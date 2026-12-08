@@ -28,14 +28,6 @@ namespace riegeli {
 inline constexpr size_t kDefaultMinBlockSize = 512;
 inline constexpr size_t kDefaultMaxBlockSize = size_t{64} << 10;
 
-// When deciding whether to copy an array of bytes or share memory, prefer
-// copying up to this length.
-//
-// Copying can often be done in an inlined fast path. Sharing has more overhead,
-// especially in a virtual slow path, so copying sufficiently short lengths
-// performs better.
-inline constexpr size_t kMaxBytesToCopy = 511;
-
 // Heuristics for whether a data structure with `allocated` bytes utilizing
 // `used` bytes for actual data is considered wasteful: `allocated` is larger
 // than `2 * used + kDefaultMinBlockSize` (512).

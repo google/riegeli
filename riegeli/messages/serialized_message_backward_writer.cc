@@ -25,7 +25,6 @@
 #include "absl/status/status.h"
 #include "absl/strings/str_cat.h"
 #include "riegeli/base/any.h"
-#include "riegeli/base/buffering.h"
 #include "riegeli/bytes/backward_writer.h"
 #include "riegeli/bytes/copy_all.h"
 #include "riegeli/bytes/reader.h"

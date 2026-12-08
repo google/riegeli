@@ -29,7 +29,6 @@
 #include "absl/strings/str_cat.h"
 #include "riegeli/base/any.h"
 #include "riegeli/base/arithmetic.h"
-#include "riegeli/base/buffering.h"
 #include "riegeli/bytes/cord_writer.h"
 #include "riegeli/bytes/limiting_reader.h"
 #include "riegeli/bytes/read_all.h"
