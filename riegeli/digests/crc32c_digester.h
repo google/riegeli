@@ -29,7 +29,7 @@
 #include "absl/strings/cord.h"
 #include "absl/strings/string_view.h"
 #include "riegeli/base/arithmetic.h"
-#include "riegeli/base/byte_fill.h"
+#include "riegeli/bytes/byte_fill.h"
 #include "riegeli/digests/digest_converter.h"
 
 namespace riegeli {

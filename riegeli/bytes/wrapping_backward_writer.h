@@ -26,7 +26,6 @@
 #include "absl/status/status.h"
 #include "absl/strings/cord.h"
 #include "absl/strings/string_view.h"
-#include "riegeli/base/byte_fill.h"
 #include "riegeli/base/chain.h"
 #include "riegeli/base/dependency.h"
 #include "riegeli/base/external_ref.h"
@@ -34,6 +33,7 @@
 #include "riegeli/base/moving_dependency.h"
 #include "riegeli/base/object.h"
 #include "riegeli/bytes/backward_writer.h"
+#include "riegeli/bytes/byte_fill.h"
 #include "riegeli/bytes/types.h"
 
 namespace riegeli {

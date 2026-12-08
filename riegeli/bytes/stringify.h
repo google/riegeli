@@ -23,8 +23,8 @@
 #include "absl/strings/cord.h"
 #include "absl/strings/has_absl_stringify.h"
 #include "absl/strings/string_view.h"
-#include "riegeli/base/byte_fill.h"
 #include "riegeli/base/chain.h"
+#include "riegeli/bytes/byte_fill.h"
 #include "riegeli/bytes/types.h"
 #include "riegeli/bytes/write_int_internal.h"
 

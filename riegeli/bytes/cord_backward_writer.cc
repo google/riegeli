@@ -27,13 +27,13 @@
 #include "riegeli/base/arithmetic.h"
 #include "riegeli/base/buffer.h"
 #include "riegeli/base/buffering.h"
-#include "riegeli/base/byte_fill.h"
 #include "riegeli/base/chain.h"
 #include "riegeli/base/cord_utils.h"
 #include "riegeli/base/external_ref.h"
 #include "riegeli/base/null_safe_memcpy.h"
 #include "riegeli/bytes/backward_writer.h"
 #include "riegeli/bytes/buffer_options.h"
+#include "riegeli/bytes/byte_fill.h"
 #include "riegeli/bytes/types.h"
 
 namespace riegeli {

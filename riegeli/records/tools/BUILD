@@ -67,9 +67,9 @@ cc_binary(
     deps = [
         ":tfrecord_recognizer",
         "//riegeli/base:arithmetic",
-        "//riegeli/base:byte_fill",
         "//riegeli/base:initializer",
         "//riegeli/base:options_parser",
+        "//riegeli/bytes:byte_fill",
         "//riegeli/bytes:fd_reader",
         "//riegeli/bytes:fd_writer",
         "//riegeli/bytes:std_io",

@@ -23,9 +23,9 @@
 #include "absl/status/status.h"
 #include "absl/strings/cord.h"
 #include "absl/strings/string_view.h"
-#include "riegeli/base/byte_fill.h"
 #include "riegeli/base/chain.h"
 #include "riegeli/base/type_erased_ref.h"
+#include "riegeli/bytes/byte_fill.h"
 #include "riegeli/bytes/types.h"
 
 namespace riegeli {

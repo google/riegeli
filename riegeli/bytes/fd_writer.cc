@@ -58,10 +58,10 @@
 #include "absl/strings/str_cat.h"
 #include "absl/strings/string_view.h"
 #include "riegeli/base/arithmetic.h"
-#include "riegeli/base/byte_fill.h"
 #include "riegeli/base/global.h"
 #include "riegeli/base/status.h"
 #include "riegeli/bytes/buffered_writer.h"
+#include "riegeli/bytes/byte_fill.h"
 #include "riegeli/bytes/types.h"
 #ifdef _WIN32
 #include "riegeli/bytes/errno_mapping.h"

@@ -56,7 +56,7 @@ cc_library(
         "@com_google_absl//absl/strings:cord",
         "@com_google_absl//absl/strings:string_view",
         "//riegeli/base:arithmetic",
-        "//riegeli/base:byte_fill",
+        "//riegeli/bytes:byte_fill",
         "//riegeli/base:chain",
         "//riegeli/base:dependency",
         "//riegeli/base:external_ref",

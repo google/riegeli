@@ -512,30 +512,6 @@ cc_library(
     deps = [":chain_and_external_ref"],
 )
 
-cc_library(
-    name = "byte_fill",
-    srcs = ["byte_fill.cc"],
-    hdrs = ["byte_fill.h"],
-    deps = [
-        ":arithmetic",
-        ":chain",
-        ":compare",
-        ":cord_utils",
-        ":external_data",
-        ":external_ref",
-        ":global",
-        ":iterable",
-        ":shared_buffer",
-        "//riegeli/bytes:types",
-        "@com_google_absl//absl/base:core_headers",
-        "@com_google_absl//absl/log:absl_check",
-        "@com_google_absl//absl/numeric:bits",
-        "@com_google_absl//absl/strings:cord",
-        "@com_google_absl//absl/strings:string_view",
-        "@com_google_absl//absl/types:span",
-    ],
-)
-
 # TODO: Eliminate.
 cc_library(
     name = "compact_string",

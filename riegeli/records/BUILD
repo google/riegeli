@@ -166,11 +166,11 @@ cc_library(
     deps = [
         ":block",
         "//riegeli/base:arithmetic",
-        "//riegeli/base:byte_fill",
         "//riegeli/base:chain",
         "//riegeli/base:dependency",
         "//riegeli/base:initializer",
         "//riegeli/base:object",
+        "//riegeli/bytes:byte_fill",
         "//riegeli/bytes:chain_reader",
         "//riegeli/bytes:reader",
         "//riegeli/bytes:string_reader",

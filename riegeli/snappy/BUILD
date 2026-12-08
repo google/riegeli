@@ -39,7 +39,6 @@ cc_library(
     deps = [
         ":snappy_streams",
         "//riegeli/base:arithmetic",
-        "//riegeli/base:byte_fill",
         "//riegeli/base:chain",
         "//riegeli/base:dependency",
         "//riegeli/base:external_ref",
@@ -48,6 +47,7 @@ cc_library(
         "//riegeli/base:object",
         "//riegeli/base:status",
         "//riegeli/bytes:buffer_options",
+        "//riegeli/bytes:byte_fill",
         "//riegeli/bytes:chain_reader",
         "//riegeli/bytes:reader",
         "//riegeli/bytes:types",

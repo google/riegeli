@@ -12,7 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-#include "riegeli/base/byte_fill.h"
+#include "riegeli/bytes/byte_fill.h"
 
 #include <stddef.h>
 #include <stdint.h>
