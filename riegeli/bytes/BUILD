@@ -916,21 +916,6 @@ cc_library(
     ],
 )
 
-# TODO: Migrate to StringWriter.
-cc_library(
-    name = "compact_string_writer",
-    hdrs = ["compact_string_writer.h"],
-    visibility = ["//riegeli:__subpackages__"],
-    deps = [
-        ":resizable_writer",
-        "//riegeli/base:compact_string",
-        "//riegeli/base:dependency",
-        "//riegeli/base:initializer",
-        "//riegeli/base:object",
-        "@com_google_absl//absl/log:absl_check",
-    ],
-)
-
 # TODO: Migrate to CordReader when Chain gets replaced with
 # absl::Cord.
 cc_library(

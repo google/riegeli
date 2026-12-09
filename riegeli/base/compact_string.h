@@ -58,8 +58,7 @@ namespace riegeli {
 //
 // Since `data()`, `size()`, `operator[]` etc. involve branches, for iteration
 // it is faster to store the result of conversion to `absl::string_view` and
-// iterate over that, or use `StringReader`, and for repeated appending it is
-// faster to use `CompactStringWriter`.
+// iterate over that, or use `StringReader`.
 //
 // Memory usage of a `CompactString` of capacity c, assuming 8-byte pointers,
 // where H(n) is memory usage of a heap-allocated block of length n:

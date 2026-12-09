@@ -38,8 +38,8 @@
 #include "riegeli/base/dependency.h"
 #include "riegeli/base/iterable.h"
 #include "riegeli/base/optional_compact_string.h"
-#include "riegeli/bytes/compact_string_writer.h"
 #include "riegeli/bytes/reader.h"
+#include "riegeli/bytes/string_writer.h"
 #include "riegeli/bytes/writer.h"
 #include "riegeli/varint/varint_writing.h"
 
@@ -675,7 +675,7 @@ class LinearSortedStringSet::Builder {
   absl::StatusOr<bool> InsertNextImpl(Element&& element,
                                       UpdateLast update_last);
 
-  CompactStringWriter<CompactString> writer_;
+  StringWriter<std::string> writer_;
   size_t size_ = 0;
   std::string last_;
 };
