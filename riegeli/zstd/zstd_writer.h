@@ -436,20 +436,20 @@ inline ZstdWriterBase::ZstdWriterBase(ZstdWriterBase&& that) noexcept
 inline ZstdWriterBase& ZstdWriterBase::operator=(
     ZstdWriterBase&& that) noexcept {
   BufferedWriter::operator=(static_cast<BufferedWriter&&>(that));
-  dictionary_ = std::move(that.dictionary_);
+  // Must be destroyed before `compression_dictionary_` and `dictionary_`.
+  compressor_ = std::move(that.compressor_);
   compression_dictionary_ = std::move(that.compression_dictionary_);
+  dictionary_ = std::move(that.dictionary_);
   pledged_size_ = that.pledged_size_;
   reserve_max_size_ = that.reserve_max_size_;
   initial_compressed_pos_ = that.initial_compressed_pos_;
   recycling_pool_options_ = that.recycling_pool_options_;
-  compressor_ = std::move(that.compressor_);
   associated_reader_ = std::move(that.associated_reader_);
   return *this;
 }
 
 inline void ZstdWriterBase::Reset(Closed) {
   BufferedWriter::Reset(kClosed);
-  dictionary_ = ZstdDictionary();
   pledged_size_ = std::nullopt;
   reserve_max_size_ = false;
   initial_compressed_pos_ = 0;
@@ -457,6 +457,8 @@ inline void ZstdWriterBase::Reset(Closed) {
   compressor_.reset();
   // Must be destroyed after `compressor_`.
   compression_dictionary_.reset();
+  // Must be destroyed after `compression_dictionary_`.
+  dictionary_ = ZstdDictionary();
   associated_reader_.Reset();
 }
 
@@ -466,7 +468,6 @@ inline void ZstdWriterBase::Reset(BufferOptions buffer_options,
                                   bool reserve_max_size,
                                   RecyclingPoolOptions recycling_pool_options) {
   BufferedWriter::Reset(buffer_options);
-  dictionary_ = std::move(dictionary);
   pledged_size_ = pledged_size;
   reserve_max_size_ = reserve_max_size;
   initial_compressed_pos_ = 0;
@@ -474,6 +475,8 @@ inline void ZstdWriterBase::Reset(BufferOptions buffer_options,
   compressor_.reset();
   // Must be destroyed after `compressor_`.
   compression_dictionary_.reset();
+  // Must be destroyed after `compression_dictionary_`.
+  dictionary_ = std::move(dictionary);
   associated_reader_.Reset();
 }
 

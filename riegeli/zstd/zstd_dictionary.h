@@ -48,9 +48,10 @@ namespace riegeli {
 // or decompression sessions, the `ZstdDictionary` object can be reused to avoid
 // preparing them again.
 //
-// The prepared dictionary for compression depends on the compression level. At
-// most one prepared dictionary is cached, corresponding to the last compression
-// level used.
+// The prepared dictionary for compression depends on the compression level.
+// The first compression level used is cached without locking, and at most one
+// additional prepared dictionary is cached, corresponding to the last other
+// compression level used.
 //
 // Copying a `ZstdDictionary` object is cheap, sharing the actual dictionary.
 class ZstdDictionary {
@@ -70,7 +71,7 @@ class ZstdDictionary {
     kSerialized = 2,
   };
 
-  // Owning handle to a compression dictionary in the prepared form.
+  // Handle to a compression dictionary in the prepared form.
   using ZSTD_CDictHandle = std::unique_ptr<ZSTD_CDict, ZSTD_CDictReleaser>;
 
   // Creates an empty `ZstdDictionary`.
@@ -132,7 +133,11 @@ class ZstdDictionary {
 
   // Returns the compression dictionary in the prepared form, or `nullptr` if
   // no dictionary is present or `ZSTD_createCDict_advanced()` failed.
-  ZSTD_CDictHandle PrepareCompressionDictionary(int compression_level) const;
+  //
+  // The dictionary is owned by `*this` or the returned handle. `*this` must
+  // remain alive while the returned handle is used.
+  ZSTD_CDictHandle PrepareCompressionDictionary(int compression_level) const
+      ABSL_ATTRIBUTE_LIFETIME_BOUND;
 
   // Returns the decompression dictionary in the prepared form, or `nullptr` if
   // no dictionary is present or `ZSTD_createDDict_advanced()` failed.
@@ -155,7 +160,8 @@ class ZstdDictionary {
 
   struct ZSTD_CDictReleaser {
     void operator()(ZSTD_CDict* /*ptr*/) {
-      // `*ptr` is owned by `*compression_cache`.
+      // `*ptr` is owned by `*compression_cache` when
+      // `compression_cache != nullptr`, or by `ZstdDictionary` otherwise.
       compression_cache.Reset();
     }
     SharedPtr<const ZSTD_CDictCache> compression_cache;
@@ -192,7 +198,11 @@ class ZstdDictionary::Repr {
 
   // Returns the compression dictionary in the prepared form, or `nullptr` if
   // no dictionary is present or `ZSTD_createCDict_advanced()` failed.
-  ZSTD_CDictHandle PrepareCompressionDictionary(int compression_level) const;
+  //
+  // The dictionary is owned by `*this` or the returned handle. `*this` must
+  // remain alive while the returned handle is used.
+  ZSTD_CDictHandle PrepareCompressionDictionary(int compression_level) const
+      ABSL_ATTRIBUTE_LIFETIME_BOUND;
 
   // Returns the decompression dictionary in the prepared form, or `nullptr`
   // if no dictionary is present or `ZSTD_createDDict_advanced()` failed.
@@ -212,6 +222,11 @@ class ZstdDictionary::Repr {
   std::string owned_data_;
   absl::string_view data_;
 
+  mutable absl::once_flag compression_once_;
+  mutable int compression_level_ = 0;
+  mutable std::unique_ptr<ZSTD_CDict, ZSTD_CDictDeleter>
+      compression_dictionary_;
+
   mutable absl::Mutex compression_cache_mutex_;
   mutable SharedPtr<const ZSTD_CDictCache> compression_cache_
       ABSL_GUARDED_BY(compression_cache_mutex_);
@@ -221,7 +236,8 @@ class ZstdDictionary::Repr {
       decompression_dictionary_;
 };
 
-// Holds a compression dictionary prepared for a particular compression level.
+// Holds a compression dictionary prepared for a compression level other than
+// `Repr::compression_level_`.
 //
 // If several callers of `ZstdDictionary` need a prepared dictionary with the
 // same compression level at the same time, they wait for the first one to
@@ -229,7 +245,7 @@ class ZstdDictionary::Repr {
 //
 // If the callers need it with different compression levels, they do not wait.
 // The dictionary will be prepared again if varying compression levels later
-// repeat, because the cache holds at most one entry.
+// repeat, because this cache holds at most one entry.
 struct ZstdDictionary::ZSTD_CDictCache {
   explicit ZSTD_CDictCache(int compression_level)
       : compression_level(compression_level) {}
