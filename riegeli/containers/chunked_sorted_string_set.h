@@ -20,19 +20,20 @@
 #include <algorithm>
 #include <initializer_list>
 #include <iterator>
+#include <limits>
 #include <string>
 #include <type_traits>
 #include <utility>
 #include <vector>
 
 #include "absl/base/attributes.h"
-#include "absl/base/macros.h"
 #include "absl/base/optimization.h"
-#include "absl/container/inlined_vector.h"
 #include "absl/log/absl_check.h"
+#include "absl/numeric/bits.h"
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/string_view.h"
+#include "riegeli/base/arithmetic.h"
 #include "riegeli/base/compact_string.h"
 #include "riegeli/base/compare.h"
 #include "riegeli/base/dependency.h"
@@ -53,6 +54,18 @@ class ChunkedSortedStringSet : public WithCompare<ChunkedSortedStringSet> {
   template <typename LinearIterator>
   class IteratorImpl;
 
+  // `chunk_size` is a power of 2, so `chunk_size_log2` is in
+  // `[0, kMaxChunkSizeLog2]`.
+  static constexpr int kMaxChunkSizeLog2 =
+      std::numeric_limits<size_t>::digits - 1;
+  static constexpr int kLog2Bits = 8;
+  static_assert(kMaxChunkSizeLog2 <= (size_t{1} << kLog2Bits) - 1,
+                "chunk_size_log2 does not fit in kLog2Bits bits");
+
+  static constexpr size_t kMaxNumChunks = UnsignedMin(
+      std::numeric_limits<size_t>::max() >> kLog2Bits,
+      std::numeric_limits<size_t>::max() / sizeof(LinearSortedStringSet));
+
  public:
   class Options {
    public:
@@ -65,10 +78,16 @@ class ChunkedSortedStringSet : public WithCompare<ChunkedSortedStringSet> {
     // reduces memory usage, but the time complexity of lookups is roughly
     // proportional to `chunk_size`.
     //
+    // `chunk_size` must be positive. It is rounded down to a power of 2.
+    //
     // Default: `kDefaultChunkSize` (16).
     static constexpr size_t kDefaultChunkSize = 16;
     Options& set_chunk_size(size_t chunk_size) & ABSL_ATTRIBUTE_LIFETIME_BOUND {
-      chunk_size_ = chunk_size;
+      ABSL_DCHECK_GT(chunk_size, 0u)
+          << "Failed precondition of "
+             "ChunkedSortedStringSet::Options::set_chunk_size(): "
+             "zero chunk size";
+      chunk_size_ = absl::bit_floor(chunk_size);
       return *this;
     }
     Options&& set_chunk_size(size_t chunk_size) &&
@@ -134,11 +153,10 @@ class ChunkedSortedStringSet : public WithCompare<ChunkedSortedStringSet> {
     }
     bool validate() const { return validate_; }
 
-    // `Decode()` fails if more than `set_max_num_chunks()` chunks would need to
-    // be created. This can be used for parsing untrusted data.
+    // `Decode()` fails if more than `max_num_chunks()` chunks would need to be
+    // created. This can be used for parsing untrusted data.
     //
-    // Default: `Chunks().max_size()` with `Chunks` being the internal type
-    // for representing chunks.
+    // Default: the maximum supported number of chunks.
     DecodeOptions& set_max_num_chunks(size_t max_num_chunks) &
         ABSL_ATTRIBUTE_LIFETIME_BOUND {
       max_num_chunks_ = max_num_chunks;
@@ -168,7 +186,7 @@ class ChunkedSortedStringSet : public WithCompare<ChunkedSortedStringSet> {
 
    private:
     bool validate_ = false;
-    size_t max_num_chunks_ = Chunks().max_size();
+    size_t max_num_chunks_ = kMaxNumChunks;
     size_t max_encoded_chunk_size_ = CompactString::max_size();
   };
 
@@ -187,9 +205,8 @@ class ChunkedSortedStringSet : public WithCompare<ChunkedSortedStringSet> {
   // `for (const absl::string_view element : src)`,
   // e.g. `std::vector<std::string>`.
   //
-  // If `Src` supports random access iteration,
-  // `std::distance(begin(src), end(src))` is automatically used as
-  // `Options::size_hint()`.
+  // If `Src` supports `size(src)` or random access iteration, its size is
+  // automatically used as `Options::size_hint()`.
   template <
       typename Src,
       std::enable_if_t<IsIterableOf<Src, absl::string_view>::value, int> = 0>
@@ -209,9 +226,8 @@ class ChunkedSortedStringSet : public WithCompare<ChunkedSortedStringSet> {
   // If duplicates are expected, `Options::size_hint()` should apply before
   // removing duplicates.
   //
-  // If `Src` supports random access iteration,
-  // `std::distance(begin(src), end(src))` is automatically used as
-  // `Options::size_hint()`.
+  // If `Src` supports `size(src)` or random access iteration, its size is
+  // automatically used as `Options::size_hint()`.
   template <
       typename Src,
       std::enable_if_t<IsIterableOf<Src, absl::string_view>::value, int> = 0>
@@ -228,12 +244,14 @@ class ChunkedSortedStringSet : public WithCompare<ChunkedSortedStringSet> {
   explicit ChunkedSortedStringSet(const LinearSortedStringSet& src);
   explicit ChunkedSortedStringSet(LinearSortedStringSet&& src);
 
-  ChunkedSortedStringSet(const ChunkedSortedStringSet& that) = default;
+  ChunkedSortedStringSet(const ChunkedSortedStringSet& that);
   ChunkedSortedStringSet& operator=(const ChunkedSortedStringSet& that);
 
   // The source `ChunkedSortedStringSet` is left empty.
   ChunkedSortedStringSet(ChunkedSortedStringSet&& that) noexcept;
   ChunkedSortedStringSet& operator=(ChunkedSortedStringSet&& that) noexcept;
+
+  ~ChunkedSortedStringSet();
 
   // Iteration over the set.
   iterator begin() const ABSL_ATTRIBUTE_LIFETIME_BOUND;
@@ -251,7 +269,7 @@ class ChunkedSortedStringSet : public WithCompare<ChunkedSortedStringSet> {
 
   // Returns `true` if the set consists of a single chunk or is empty.
   // This enables `TheChunk()`.
-  bool has_single_chunk() const { return chunks_.size() <= 1; }
+  bool has_single_chunk() const { return num_chunks() <= 1; }
 
   // Converts `ChunkedSortedStringSet` to `LinearSortedStringSet` if this is
   // efficient, i.e. if it consists of a single chunk or is empty.
@@ -261,18 +279,23 @@ class ChunkedSortedStringSet : public WithCompare<ChunkedSortedStringSet> {
   LinearSortedStringSet TheChunk() &&;
 
   // Returns `true` if the set is empty.
-  bool empty() const { return chunks_.empty(); }
+  bool empty() const { return chunks_ == nullptr; }
 
   // Returns the number of elements.
+  //
+  // Time complexity: `O(chunk_size)`.
   size_t size() const {
-    return chunks_.empty() ? 0 : chunks_.back().cumulative_end_index;
+    if (chunks_ == nullptr) return 0;
+    const size_t last_chunk_index = num_chunks() - 1;
+    return (last_chunk_index << chunk_size_log2()) +
+           chunks_[last_chunk_index].size();
   }
 
   // Returns the first element. The set must not be empty.
   absl::string_view first() const ABSL_ATTRIBUTE_LIFETIME_BOUND {
     ABSL_DCHECK(!empty())
         << "Failed precondition of ChunkedSortedStringSet::first(): empty set";
-    return chunks_.front().set.first();
+    return chunks_[0].first();
   }
 
   // Returns the last element. The set must not be empty.
@@ -281,7 +304,7 @@ class ChunkedSortedStringSet : public WithCompare<ChunkedSortedStringSet> {
   std::string last() const {
     ABSL_DCHECK(!empty())
         << "Failed precondition of ChunkedSortedStringSet::last(): empty set";
-    return chunks_.back().set.last();
+    return chunks_[num_chunks() - 1].last();
   }
 
   // Returns `true` if `element` is present in the set.
@@ -311,7 +334,13 @@ class ChunkedSortedStringSet : public WithCompare<ChunkedSortedStringSet> {
   template <typename MemoryEstimator>
   friend void RiegeliRegisterSubobjects(const ChunkedSortedStringSet* self,
                                         MemoryEstimator& memory_estimator) {
-    memory_estimator.RegisterSubobjects(&self->chunks_);
+    if (self->chunks_ != nullptr) {
+      const size_t num_chunks = self->num_chunks();
+      memory_estimator.RegisterDynamicMemory(
+          self->chunks_, num_chunks * sizeof(LinearSortedStringSet));
+      memory_estimator.RegisterSubobjects(self->chunks_,
+                                          self->chunks_ + num_chunks);
+    }
   }
 
   // Returns the size of data that would be written by `Encode()`.
@@ -333,29 +362,38 @@ class ChunkedSortedStringSet : public WithCompare<ChunkedSortedStringSet> {
   absl::Status Decode(Src&& src, DecodeOptions options = DecodeOptions());
 
  private:
-  struct Chunk {
-    LinearSortedStringSet set;
-    size_t cumulative_end_index;
-
-    template <typename MemoryEstimator>
-    friend void RiegeliRegisterSubobjects(const Chunk* self,
-                                          MemoryEstimator& memory_estimator) {
-      memory_estimator.RegisterSubobjects(&self->set);
-    }
-  };
-  using Chunks = absl::InlinedVector<Chunk, 1>;
-
   struct CompareFirst {
-    StrongOrdering operator()(Chunks::const_iterator current) const {
-      return riegeli::Compare(current->set.first(), element);
+    StrongOrdering operator()(const LinearSortedStringSet* current) const {
+      return riegeli::Compare(current->first(), element);
     }
     absl::string_view element;
   };
 
+  static size_t PackNumChunksAndLog2(size_t num_chunks, int chunk_size_log2) {
+    ABSL_DCHECK_LE(num_chunks, kMaxNumChunks)
+        << "Maximum ChunkedSortedStringSet number of chunks exceeded";
+    ABSL_DCHECK_GE(chunk_size_log2, 0);
+    ABSL_DCHECK_LE(chunk_size_log2, kMaxChunkSizeLog2);
+    return (num_chunks << kLog2Bits) | static_cast<size_t>(chunk_size_log2);
+  }
+
+  size_t num_chunks() const { return num_chunks_and_log2_ >> kLog2Bits; }
+  int chunk_size_log2() const {
+    return static_cast<int>(num_chunks_and_log2_ &
+                            ((size_t{1} << kLog2Bits) - 1));
+  }
+
+  static LinearSortedStringSet* CopyChunks(const LinearSortedStringSet* src,
+                                           size_t num_chunks);
+  static void DestroyChunks(LinearSortedStringSet* chunks, size_t num_chunks);
+  static void DestroyChunksSlow(LinearSortedStringSet* chunks,
+                                size_t num_chunks);
+
   template <typename LinearIterator>
   static LinearIterator GetLinearIterator(const LinearSortedStringSet& set);
 
-  explicit ChunkedSortedStringSet(Chunks&& chunks);
+  explicit ChunkedSortedStringSet(LinearSortedStringSet* chunks,
+                                  size_t num_chunks, int chunk_size_log2);
 
   bool ContainsImpl(absl::string_view element) const;
   bool ContainsWithIndexImpl(absl::string_view element, size_t& index) const;
@@ -369,11 +407,26 @@ class ChunkedSortedStringSet : public WithCompare<ChunkedSortedStringSet> {
   absl::Status EncodeImpl(Writer& dest) const;
   absl::Status DecodeImpl(Reader& src, DecodeOptions options);
 
-  // Invariant: no `chunks_` are empty.
-  Chunks chunks_;
+  // If the set is empty, `chunks_ == nullptr` and `num_chunks_and_log2_ == 0`.
+  //
+  // Invariants of a non-empty set:
+  //  * `1 <= num_chunks() <= kMaxNumChunks`.
+  //  * `chunk_size_log2() <= kMaxChunkSizeLog2`.
+  //  * `chunks_` points to an array of `num_chunks()` non-empty
+  //    `LinearSortedStringSet` objects allocated with
+  //    `std::allocator<LinearSortedStringSet>()`.
+  //  * Each chunk except the last one has `size_t{1} << chunk_size_log2()`
+  //    elements, and the last chunk has at most that many.
+  //
+  // TODO: Consider storing a single chunk inline in a union with
+  // `chunks_` inside the 16-byte object. This would save an 8-byte allocation
+  // for single-chunk sets, at the cost of an extra branch in all operations
+  // and larger code.
+  LinearSortedStringSet* chunks_ = nullptr;
+  size_t num_chunks_and_log2_ = 0;
 };
 
-// Iterates over a `LinearSortedStringSet` in the sorted order.
+// Iterates over a `ChunkedSortedStringSet` in the sorted order.
 template <typename LinearIterator>
 class ChunkedSortedStringSet::IteratorImpl
     : public WithEqual<IteratorImpl<LinearIterator>> {
@@ -439,22 +492,20 @@ class ChunkedSortedStringSet::IteratorImpl
  private:
   friend class ChunkedSortedStringSet;  // For `IteratorImpl()`.
 
-  using Chunks = ChunkedSortedStringSet::Chunks;
-
   explicit IteratorImpl(const ChunkedSortedStringSet* set)
       : current_iterator_(
-            set->chunks_.empty()
+            set->chunks_ == nullptr
                 ? LinearIterator()
-                : GetLinearIterator<LinearIterator>(set->chunks_.front().set)),
-        current_chunk_iterator_(set->chunks_.cbegin()),
-        set_(set) {}
+                : GetLinearIterator<LinearIterator>(set->chunks_[0])),
+        current_chunk_(set->chunks_),
+        chunks_end_(set->chunks_ + set->num_chunks()) {}
 
   // Invariant:
-  //    if `current_chunk_iterator_ == set_->chunks_.cend()` then
+  //    when `current_chunk_ == chunks_end_`,
   //        `current_iterator_ == LinearIterator()`
   LinearIterator current_iterator_;
-  Chunks::const_iterator current_chunk_iterator_ = Chunks::const_iterator();
-  const ChunkedSortedStringSet* set_ = nullptr;
+  const LinearSortedStringSet* current_chunk_ = nullptr;
+  const LinearSortedStringSet* chunks_end_ = nullptr;
 };
 
 // A proxy for `ChunkedSortedStringSet` where each element is represented as
@@ -555,8 +606,7 @@ class ChunkedSortedStringSet::Builder {
 
   // Returns the number of elements.
   size_t size() const {
-    return (chunks_.empty() ? 0 : chunks_.back().cumulative_end_index) +
-           current_builder_.size();
+    return (chunks_.size() << chunk_size_log2_) + current_builder_.size();
   }
 
   // Returns the last inserted element. The set must not be empty.
@@ -579,8 +629,8 @@ class ChunkedSortedStringSet::Builder {
   template <typename Element>
   absl::StatusOr<bool> InsertNextImpl(Element&& element);
 
-  size_t chunk_size_;
-  Chunks chunks_;
+  int chunk_size_log2_;
+  std::vector<LinearSortedStringSet> chunks_;
   LinearSortedStringSet::Builder current_builder_;
 };
 
@@ -660,7 +710,10 @@ ChunkedSortedStringSet ChunkedSortedStringSet::FromSorted(Src&& src,
   auto iter = begin(src);
   using std::end;
   auto end_iter = end(src);
-  if (IsRandomAccessIterable<Src>::value) {
+  if constexpr (IterableHasSize<Src>::value) {
+    using std::size;
+    options.set_size_hint(size(src));
+  } else if constexpr (IsRandomAccessIterable<Src>::value) {
     options.set_size_hint(std::distance(iter, end_iter));
   }
   ChunkedSortedStringSet::Builder builder(options);
@@ -678,7 +731,10 @@ inline ChunkedSortedStringSet ChunkedSortedStringSet::FromUnsorted(
   auto iter = begin(src);
   using std::end;
   auto end_iter = end(src);
-  if (IsRandomAccessIterable<Src>::value) {
+  if constexpr (IterableHasSize<Src>::value) {
+    using std::size;
+    options.set_size_hint(size(src));
+  } else if constexpr (IsRandomAccessIterable<Src>::value) {
     options.set_size_hint(std::distance(iter, end_iter));
   }
   using SrcIterator = decltype(iter);
@@ -698,22 +754,27 @@ inline ChunkedSortedStringSet ChunkedSortedStringSet::FromUnsorted(
   return builder.Build();
 }
 
-inline ChunkedSortedStringSet& ChunkedSortedStringSet::operator=(
-    const ChunkedSortedStringSet& that) {
-  // Use `swap()` to release any old heap allocation in `chunks_`.
-  Chunks(that.chunks_).swap(chunks_);
-  return *this;
+inline void ChunkedSortedStringSet::DestroyChunks(LinearSortedStringSet* chunks,
+                                                  size_t num_chunks) {
+  if (chunks != nullptr) DestroyChunksSlow(chunks, num_chunks);
 }
 
 inline ChunkedSortedStringSet::ChunkedSortedStringSet(
     ChunkedSortedStringSet&& that) noexcept
-    : chunks_(std::exchange(that.chunks_, Chunks())) {}
+    : chunks_(std::exchange(that.chunks_, nullptr)),
+      num_chunks_and_log2_(std::exchange(that.num_chunks_and_log2_, 0)) {}
 
 inline ChunkedSortedStringSet& ChunkedSortedStringSet::operator=(
     ChunkedSortedStringSet&& that) noexcept {
-  // Use `swap()` to release any old heap allocation in `chunks_`.
-  std::exchange(that.chunks_, Chunks()).swap(chunks_);
+  DestroyChunks(std::exchange(chunks_, std::exchange(that.chunks_, nullptr)),
+                std::exchange(num_chunks_and_log2_,
+                              std::exchange(that.num_chunks_and_log2_, 0)) >>
+                    kLog2Bits);
   return *this;
+}
+
+inline ChunkedSortedStringSet::~ChunkedSortedStringSet() {
+  DestroyChunks(chunks_, num_chunks());
 }
 
 inline ChunkedSortedStringSet::iterator ChunkedSortedStringSet::begin() const
@@ -766,10 +827,12 @@ inline LinearSortedStringSet::SplitElementIterator ChunkedSortedStringSet::
 
 template <typename HashState>
 HashState ChunkedSortedStringSet::HashValue(HashState hash_state) const {
+  size_t size = 0;
   for (const absl::string_view element : *this) {
     hash_state = HashState::combine(std::move(hash_state), element);
+    ++size;
   }
-  return HashState::combine(std::move(hash_state), size());
+  return HashState::combine(std::move(hash_state), size);
 }
 
 template <
