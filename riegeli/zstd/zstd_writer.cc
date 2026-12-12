@@ -160,10 +160,11 @@ void ZstdWriterBase::DoneBehindBuffer(absl::string_view src) {
 
 void ZstdWriterBase::Done() {
   BufferedWriter::Done();
-  dictionary_ = ZstdDictionary();
   compressor_.reset();
   // Must be destroyed after `compressor_`.
   compression_dictionary_.reset();
+  // Must be destroyed after `compression_dictionary_`.
+  dictionary_ = ZstdDictionary();
   associated_reader_.Reset();
 }
 
