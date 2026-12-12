@@ -34,9 +34,10 @@
 #include "absl/container/node_hash_map.h"
 #include "absl/log/absl_check.h"
 #include "absl/synchronization/mutex.h"
+#include "absl/time/clock.h"
 #include "absl/time/time.h"
 #include "riegeli/base/arithmetic.h"
-#include "riegeli/base/background_cleaning.h"
+#include "riegeli/base/background_cleaner.h"
 #include "riegeli/base/compare.h"
 #include "riegeli/base/global.h"
 
@@ -136,7 +137,7 @@ struct DefaultShouldRecycle {
 // `RecyclingPool` is thread-safe.
 template <typename T, typename Deleter = std::default_delete<T>,
           typename ShouldRecycle = DefaultShouldRecycle>
-class RecyclingPool : public BackgroundCleanee {
+class RecyclingPool : private BackgroundCleaner::Client {
  public:
   static_assert(std::is_default_constructible_v<ShouldRecycle>,
                 "ShouldRecycle must be default-constructible");
@@ -165,18 +166,10 @@ class RecyclingPool : public BackgroundCleanee {
   RecyclingPool(const RecyclingPool&) = delete;
   RecyclingPool& operator=(const RecyclingPool&) = delete;
 
-  ~RecyclingPool() override;
-
   // Returns a default global pool specific to template parameters of
   // `RecyclingPool` and `options`.
   static RecyclingPool& global(
       RecyclingPoolOptions options = RecyclingPoolOptions());
-
-  // Uses a different `BackgroundCleaner` than `BackgroundCleaner::global()` for
-  // scheduling background cleaning. This is useful for testing.
-  //
-  // Precondition: `BackgroundCleaner` was not used yet.
-  void SetBackgroundCleaner(BackgroundCleaner* cleaner);
 
   // Deletes all objects stored in the pool.
   void Clear();
@@ -224,15 +217,15 @@ class RecyclingPool : public BackgroundCleanee {
   };
 
   uint32_t max_age_seconds_;
-  // If not `nullptr` then `this` has been registered at `*cleaner_`.
-  BackgroundCleaner* cleaner_ = nullptr;
-  BackgroundCleaner::Token cleaner_token_;
   absl::Mutex mutex_;
   // All objects, ordered by age (older to newer).
   uint32_t ring_buffer_end_ ABSL_GUARDED_BY(mutex_) = 0;
   uint32_t ring_buffer_size_ ABSL_GUARDED_BY(mutex_) = 0;
   // `ABSL_GUARDED_BY(mutex_)` for elements but not for `size()`.
   std::vector<Entry> ring_buffer_by_age_;
+  // Declared last so that its destructor cancels cleaning before other members
+  // are destroyed.
+  BackgroundCleaner cleaner_{this};
 };
 
 // `KeyedRecyclingPool<T, Key, Deleter, ShouldRecycle>` keeps a pool of idle
@@ -257,7 +250,7 @@ class RecyclingPool : public BackgroundCleanee {
 // `KeyedRecyclingPool` is thread-safe.
 template <typename T, typename Key, typename Deleter = std::default_delete<T>,
           typename ShouldRecycle = DefaultShouldRecycle>
-class KeyedRecyclingPool : public BackgroundCleanee {
+class KeyedRecyclingPool : private BackgroundCleaner::Client {
  public:
   static_assert(std::is_default_constructible_v<ShouldRecycle>,
                 "ShouldRecycle must be default-constructible");
@@ -287,18 +280,10 @@ class KeyedRecyclingPool : public BackgroundCleanee {
   KeyedRecyclingPool(const KeyedRecyclingPool&) = delete;
   KeyedRecyclingPool& operator=(const KeyedRecyclingPool&) = delete;
 
-  ~KeyedRecyclingPool() override;
-
   // Returns a default global pool specific to template parameters of
   // `KeyedRecyclingPool` and `options`.
   static KeyedRecyclingPool& global(
       RecyclingPoolOptions options = RecyclingPoolOptions());
-
-  // Uses a different `BackgroundCleaner` than `BackgroundCleaner::global()` for
-  // scheduling background cleaning. This is useful for testing.
-  //
-  // Precondition: `BackgroundCleaner` was not used yet.
-  void SetBackgroundCleaner(BackgroundCleaner* cleaner);
 
   // Deletes all objects stored in the pool.
   void Clear();
@@ -367,9 +352,6 @@ class KeyedRecyclingPool : public BackgroundCleanee {
 
   uint32_t max_size_;
   uint32_t max_age_seconds_;
-  // If not `nullptr` then `this` has been registered at `*cleaner_`.
-  BackgroundCleaner* cleaner_ = nullptr;
-  BackgroundCleaner::Token cleaner_token_;
   absl::Mutex mutex_;
   // The key of each object, ordered by the age of the object (older to
   // newer).
@@ -383,6 +365,9 @@ class KeyedRecyclingPool : public BackgroundCleanee {
   // replaced with `nullptr` instead of erasing the corresponding entries,
   // to avoid allocating them again if a matching objects is put again.
   typename ByKey::iterator cache_ ABSL_GUARDED_BY(mutex_) = by_key_.end();
+  // Declared last so that its destructor cancels cleaning before other members
+  // are destroyed.
+  BackgroundCleaner cleaner_{this};
 };
 
 // Implementation details follow.
@@ -465,11 +450,6 @@ class RecyclingPool<T, Deleter, ShouldRecycle>::Recycler {
 };
 
 template <typename T, typename Deleter, typename ShouldRecycle>
-RecyclingPool<T, Deleter, ShouldRecycle>::~RecyclingPool() {
-  if (cleaner_ != nullptr) cleaner_->Unregister(cleaner_token_);
-}
-
-template <typename T, typename Deleter, typename ShouldRecycle>
 RecyclingPool<T, Deleter, ShouldRecycle>&
 RecyclingPool<T, Deleter, ShouldRecycle>::global(RecyclingPoolOptions options) {
   class ABSL_CACHELINE_ALIGNED Pools {
@@ -507,18 +487,8 @@ RecyclingPool<T, Deleter, ShouldRecycle>::global(RecyclingPoolOptions options) {
 }
 
 template <typename T, typename Deleter, typename ShouldRecycle>
-void RecyclingPool<T, Deleter, ShouldRecycle>::SetBackgroundCleaner(
-    BackgroundCleaner* cleaner) {
-  ABSL_DCHECK(cleaner_ == nullptr)
-      << "Failed precondition of RecyclingPool::SetBackgroundCleaner(): "
-         "BackgroundCleaner was already used";
-  cleaner_ = cleaner;
-  cleaner_token_ = cleaner_->Register(this);
-}
-
-template <typename T, typename Deleter, typename ShouldRecycle>
 void RecyclingPool<T, Deleter, ShouldRecycle>::Clear() {
-  if (cleaner_ != nullptr) cleaner_->CancelCleaning(cleaner_token_);
+  cleaner_.Cancel();
   absl::InlinedVector<RawHandle, 16> evicted;
   absl::MutexLock lock(mutex_);
   evicted.reserve(ring_buffer_size_);
@@ -590,11 +560,7 @@ void RecyclingPool<T, Deleter, ShouldRecycle>::RawPut(RawHandle object) {
     absl::MutexLock lock(mutex_);
     // Add a newest entry. Evict the oldest entry if the pool is full.
     if (max_age_seconds_ != std::numeric_limits<uint32_t>::max()) {
-      if (ABSL_PREDICT_FALSE(cleaner_ == nullptr)) {
-        cleaner_ = &BackgroundCleaner::global();
-        cleaner_token_ = cleaner_->Register(this);
-      }
-      deadline = cleaner_->TimeNow() + absl::Seconds(max_age_seconds_);
+      deadline = absl::Now() + absl::Seconds(max_age_seconds_);
     }
     Entry& entry = ring_buffer_by_age_[ring_buffer_end_];
     evicted = std::exchange(entry.object, std::move(object));
@@ -604,15 +570,13 @@ void RecyclingPool<T, Deleter, ShouldRecycle>::RawPut(RawHandle object) {
     if (ABSL_PREDICT_TRUE(ring_buffer_size_ < ring_buffer_by_age_.size())) {
       ++ring_buffer_size_;
     }
-    // If `deadline == absl::InfiniteFuture()` then `cleaner_` might be
-    // `nullptr`.
     if (ring_buffer_size_ > 1 || deadline == absl::InfiniteFuture()) {
       // No need to schedule cleaning.
       return;
     }
   }
   // Schedule cleaning and destroy `evicted` after releasing `mutex_`.
-  cleaner_->ScheduleCleaning(cleaner_token_, deadline);
+  cleaner_.Schedule(deadline);
 }
 
 template <typename T, typename Deleter, typename ShouldRecycle>
@@ -643,7 +607,7 @@ void RecyclingPool<T, Deleter, ShouldRecycle>::Clean(absl::Time now) {
     }
   }
   // Schedule cleaning and destroy `evicted` after releasing `mutex_`.
-  cleaner_->ScheduleCleaning(cleaner_token_, deadline);
+  cleaner_.Schedule(deadline);
 }
 
 template <typename T, typename Key, typename Deleter, typename ShouldRecycle>
@@ -671,11 +635,6 @@ class KeyedRecyclingPool<T, Key, Deleter, ShouldRecycle>::Recycler {
   recycling_pool_internal::RecyclerRepr<KeyedRecyclingPool, Deleter> repr_;
   Key key_;
 };
-
-template <typename T, typename Key, typename Deleter, typename ShouldRecycle>
-KeyedRecyclingPool<T, Key, Deleter, ShouldRecycle>::~KeyedRecyclingPool() {
-  if (cleaner_ != nullptr) cleaner_->Unregister(cleaner_token_);
-}
 
 template <typename T, typename Key, typename Deleter, typename ShouldRecycle>
 KeyedRecyclingPool<T, Key, Deleter, ShouldRecycle>&
@@ -718,18 +677,8 @@ KeyedRecyclingPool<T, Key, Deleter, ShouldRecycle>::global(
 }
 
 template <typename T, typename Key, typename Deleter, typename ShouldRecycle>
-void KeyedRecyclingPool<T, Key, Deleter, ShouldRecycle>::SetBackgroundCleaner(
-    BackgroundCleaner* cleaner) {
-  ABSL_DCHECK(cleaner_ == nullptr)
-      << "Failed precondition of KeyedRecyclingPool::SetBackgroundCleaner(): "
-         "BackgroundCleaner was already used";
-  cleaner_ = cleaner;
-  cleaner_token_ = cleaner_->Register(this);
-}
-
-template <typename T, typename Key, typename Deleter, typename ShouldRecycle>
 void KeyedRecyclingPool<T, Key, Deleter, ShouldRecycle>::Clear() {
-  if (cleaner_ != nullptr) cleaner_->CancelCleaning(cleaner_token_);
+  cleaner_.Cancel();
   ByAge evicted_by_age;
   ByKey evicted_by_key;
   absl::MutexLock lock(mutex_);
@@ -816,11 +765,7 @@ void KeyedRecyclingPool<T, Key, Deleter, ShouldRecycle>::RawPut(
     absl::MutexLock lock(mutex_);
     // Add a newest entry with this key.
     if (max_age_seconds_ != std::numeric_limits<uint32_t>::max()) {
-      if (ABSL_PREDICT_FALSE(cleaner_ == nullptr)) {
-        cleaner_ = &BackgroundCleaner::global();
-        cleaner_token_ = cleaner_->Register(this);
-      }
-      deadline = cleaner_->TimeNow() + absl::Seconds(max_age_seconds_);
+      deadline = absl::Now() + absl::Seconds(max_age_seconds_);
     }
     if (ABSL_PREDICT_TRUE(cache_ != by_key_.end())) {
       ByKeyEntries& by_key_entries = cache_->second;
@@ -874,15 +819,13 @@ void KeyedRecyclingPool<T, Key, Deleter, ShouldRecycle>::RawPut(
     }
   done:
     cache_ = by_key_.end();
-    // If `deadline == absl::InfiniteFuture()` then `cleaner_` might be
-    // `nullptr`.
     if (by_age_.size() > 1 || deadline == absl::InfiniteFuture()) {
       // No need to schedule cleaning.
       return;
     }
   }
   // Schedule cleaning and destroy `evicted` after releasing `mutex_`.
-  cleaner_->ScheduleCleaning(cleaner_token_, deadline);
+  cleaner_.Schedule(deadline);
 }
 
 template <typename T, typename Key, typename Deleter, typename ShouldRecycle>
@@ -948,7 +891,7 @@ void KeyedRecyclingPool<T, Key, Deleter, ShouldRecycle>::Clean(absl::Time now) {
     }
   }
   // Schedule cleaning and destroy `evicted` after releasing `mutex_`.
-  cleaner_->ScheduleCleaning(cleaner_token_, deadline);
+  cleaner_.Schedule(deadline);
 }
 
 }  // namespace riegeli

@@ -581,14 +581,14 @@ cc_library(
 )
 
 cc_library(
-    name = "background_cleaning",
-    srcs = ["background_cleaning.cc"],
-    hdrs = ["background_cleaning.h"],
+    name = "background_cleaner",
+    srcs = ["background_cleaner.cc"],
+    hdrs = ["background_cleaner.h"],
     visibility = ["//riegeli:__subpackages__"],
     deps = [
-        ":global",
         ":parallelism",
         "@com_google_absl//absl/base:core_headers",
+        "@com_google_absl//absl/base:no_destructor",
         "@com_google_absl//absl/log:absl_check",
         "@com_google_absl//absl/synchronization",
         "@com_google_absl//absl/time",
@@ -600,7 +600,7 @@ cc_library(
     hdrs = ["recycling_pool.h"],
     deps = [
         ":arithmetic",
-        ":background_cleaning",
+        ":background_cleaner",
         ":compare",
         ":global",
         "@com_google_absl//absl/base:core_headers",

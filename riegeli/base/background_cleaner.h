@@ -1,0 +1,124 @@
+// Copyright 2023 Google LLC
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//      http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+#ifndef RIEGELI_BASE_BACKGROUND_CLEANER_H_
+#define RIEGELI_BASE_BACKGROUND_CLEANER_H_
+
+#include <atomic>
+
+#include "absl/log/absl_check.h"
+#include "absl/time/time.h"
+
+namespace riegeli {
+
+// Manages background cleaning of a `Client` object, invoking `Client::Clean()`
+// from a background thread when a scheduled deadline arrives.
+class BackgroundCleaner {
+ public:
+  // Interface for objects cleaned by `BackgroundCleaner`.
+  class Client {
+   protected:
+    friend class BackgroundCleaner;  // For `Clean()`.
+
+    virtual ~Client();
+
+    // Called from a background thread when a scheduled deadline arrives.
+    //
+    // `now` is passed as a parameter so that there is no need to call
+    // `absl::Now()` again if that time is needed to decide what to clean.
+    virtual void Clean(absl::Time now) = 0;
+  };
+
+  explicit BackgroundCleaner(Client* client) : entry_(client) {
+    ABSL_DCHECK(client != nullptr)
+        << "Failed precondition of BackgroundCleaner::BackgroundCleaner(): "
+           "null client";
+  }
+
+  BackgroundCleaner(const BackgroundCleaner&) = delete;
+  BackgroundCleaner& operator=(const BackgroundCleaner&) = delete;
+
+  // Calls `Cancel()`. Call `Cancel()` earlier if state used by
+  // `Client::Clean()` would be destroyed before the `BackgroundCleaner`.
+  ~BackgroundCleaner() { Cancel(); }
+
+  // Schedules cleaning at `deadline`.
+  //
+  // If `deadline` is `absl::InfiniteFuture()`, cleaning will never happen.
+  // If `deadline` is in the past, cleaning will be scheduled immediately.
+  //
+  // If `Schedule()` is called again with a pending cleaning, its deadline can
+  // be reduced, but extending the deadline has no effect.
+  //
+  // Thread safe with respect to other `Schedule()` and `Cancel()` calls.
+  void Schedule(absl::Time deadline);
+
+  // Cancels any pending cleaning and waits for any cleaning currently in
+  // progress.
+  //
+  // This might block if cleaning is running or will run soon, so this must not
+  // be called under a mutex needed for cleaning, nor from inside
+  // `Client::Clean()`.
+  //
+  // Thread safe with respect to `Schedule()` and other `Cancel()` calls.
+  void Cancel();
+
+ private:
+  struct Entry {
+    Entry() = default;
+
+    explicit Entry(Client* client)
+        : prev(nullptr), next(nullptr), client(client) {}
+
+    Entry(const Entry&) = delete;
+    Entry& operator=(const Entry&) = delete;
+
+    // Intrusive list links for the global list of pending cleanings, or
+    // `nullptr` when unlinked (the sentinel node starts linked to itself).
+    Entry* prev = this;
+    Entry* next = this;
+    Client* client = nullptr;
+    // Scheduled cleaning deadline, or `absl::InfiniteFuture()` when not in the
+    // pending list (either idle or currently being cleaned).
+    absl::Time deadline = absl::InfiniteFuture();
+    // `true` while this entry is in the pending list or currently being
+    // cleaned, allowing `Cancel()` to skip locking when idle.
+    std::atomic<bool> active{false};
+  };
+
+  class Impl;
+
+  void ScheduleSlow(absl::Time deadline);
+  void CancelSlow();
+
+  Entry entry_;
+};
+
+// Implementation details follow.
+
+inline void BackgroundCleaner::Schedule(absl::Time deadline) {
+  if (deadline == absl::InfiniteFuture()) return;
+  ScheduleSlow(deadline);
+}
+
+inline void BackgroundCleaner::Cancel() {
+  // `memory_order_acquire` pairs with the release stores in `FinishCleaning()`
+  // and `Cancel()` so any completed cleaning happens-before returning.
+  if (!entry_.active.load(std::memory_order_acquire)) return;
+  CancelSlow();
+}
+
+}  // namespace riegeli
+
+#endif  // RIEGELI_BASE_BACKGROUND_CLEANER_H_
