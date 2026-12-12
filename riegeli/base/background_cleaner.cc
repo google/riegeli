@@ -14,8 +14,10 @@
 
 #include "riegeli/base/background_cleaner.h"
 
+#include <algorithm>
 #include <atomic>
 #include <utility>
+#include <vector>
 
 #include "absl/base/no_destructor.h"
 #include "absl/base/thread_annotations.h"
@@ -28,6 +30,14 @@
 namespace riegeli {
 
 BackgroundCleaner::Client::~Client() = default;  // Key method.
+
+namespace {
+
+// Clamp timer delays below 365 days so underlying timer implementations with a
+// 1-year limit reschedule silently without warnings.
+constexpr absl::Duration kMaxTimerDelay = absl::Hours(364 * 24);
+
+}  // namespace
 
 class BackgroundCleaner::Impl {
  public:
@@ -64,11 +74,8 @@ class BackgroundCleaner::Impl {
     entry->deadline = deadline;
     entry->active.store(true, std::memory_order_release);
 
-    if (head_.next == entry) deadline_reduced_ = true;
-    // Start a background thread if needed.
-    if (background_thread_running_) return;
-    background_thread_running_ = true;
-    parallelism_internal::Schedule([this] { BackgroundThread(); });
+    if (head_.next != entry || current_entry_ != nullptr) return;
+    ScheduleTimer();
   }
 
   void Cancel(Entry* entry) {
@@ -84,48 +91,97 @@ class BackgroundCleaner::Impl {
   }
 
  private:
-  void BackgroundThread() ABSL_LOCKS_EXCLUDED(mutex_) {
-    absl::Time now;
-    const auto wait_for_next =
-        [this, &now]() ABSL_EXCLUSIVE_LOCKS_REQUIRED(mutex_) -> Client* {
-      for (;;) {
-        if (head_.next == &head_) {
-          background_thread_running_ = false;
-          return nullptr;
-        }
-        now = absl::Now();
-        if (head_.next->deadline <= now) break;
-        // Wait until the next deadline.
-        deadline_reduced_ = false;
-        mutex_.AwaitWithDeadline(absl::Condition(&deadline_reduced_),
-                                 head_.next->deadline);
-      }
-      Entry* const entry = head_.next;
-      Unlink(entry);
-      entry->deadline = absl::InfiniteFuture();
-      current_entry_ = entry;
-      return entry->client;
-    };
-
-    Client* client;
-    {
-      absl::MutexLock lock(mutex_);
-      ABSL_DCHECK(background_thread_running_)
-          << "Failed precondition of "
-             "BackgroundCleaner::Impl::BackgroundThread(): "
-             "background thread not claimed";
-      ABSL_DCHECK(current_entry_ == nullptr)
-          << "Failed precondition of "
-             "BackgroundCleaner::Impl::BackgroundThread(): "
-             "entry already being cleaned";
-      client = wait_for_next();
+  // Runs on a timer thread. Dispatches due cleanings to a thread pool worker
+  // via `RunTimerCleaning()`.
+  void TimerCallback(absl::Time deadline) ABSL_LOCKS_EXCLUDED(mutex_) {
+    absl::MutexLock lock(mutex_);
+    EraseScheduledTimer(deadline);
+    if (current_entry_ != nullptr || head_.next == &head_) return;
+    const absl::Time now = absl::Now();
+    if (head_.next->deadline > now) {
+      // An earlier entry was cancelled, the timer fired slightly early, or the
+      // deadline was clamped to `kMaxTimerDelay`. Arm a timer if no earlier one
+      // is already scheduled.
+      ScheduleTimer(now);
+      return;
     }
-    while (client != nullptr) {
+    Entry* const entry = head_.next;
+    Unlink(entry);
+    entry->deadline = absl::InfiniteFuture();
+    // Leave `current_entry_` set for `RunTimerCleaning()` to clear, so
+    // `Cancel()` waits and no redundant timer is scheduled.
+    current_entry_ = entry;
+    current_client_ = entry->client;
+    current_now_ = now;
+    parallelism_internal::Schedule([this] { RunTimerCleaning(); });
+  }
+
+  // Runs on a thread pool worker thread. Assumes the caller already set
+  // `current_entry_`, `current_client_`, and `current_now_`, and clears
+  // `current_entry_` before returning.
+  void RunTimerCleaning() ABSL_LOCKS_EXCLUDED(mutex_) {
+    Client* client = current_client_;
+    absl::Time now = current_now_;
+    for (;;) {
       client->Clean(now);
       absl::MutexLock lock(mutex_);
       FinishCleaning();
-      client = wait_for_next();
+      if (head_.next == &head_) return;
+      now = absl::Now();
+      if (head_.next->deadline > now) {
+        ScheduleTimer(now);
+        return;
+      }
+      Entry* const entry = head_.next;
+      client = entry->client;
+      Unlink(entry);
+      entry->deadline = absl::InfiniteFuture();
+      current_entry_ = entry;
     }
+  }
+
+  // If a new timer is needed for the earliest pending entry, records its
+  // deadline in `scheduled_timers_` and schedules `TimerCallback()`.
+  void ScheduleTimer(absl::Time now = absl::InfinitePast())
+      ABSL_EXCLUSIVE_LOCKS_REQUIRED(mutex_) {
+    ABSL_DCHECK(current_entry_ == nullptr)
+        << "Failed precondition of BackgroundCleaner::Impl::ScheduleTimer(): "
+           "cleaning in progress";
+    ABSL_DCHECK(head_.next != &head_)
+        << "Failed precondition of BackgroundCleaner::Impl::ScheduleTimer(): "
+           "no pending entry";
+    if (!scheduled_timers_.empty() &&
+        head_.next->deadline >= scheduled_timers_.back()) {
+      return;
+    }
+    absl::Time deadline = head_.next->deadline;
+    if (deadline > max_timer_deadline_) {
+      if (now == absl::InfinitePast()) now = absl::Now();
+      max_timer_deadline_ = now + kMaxTimerDelay;
+      deadline = std::min(deadline, max_timer_deadline_);
+    }
+    // Because `deadline <= head_.next->deadline < scheduled_timers_.back()`,
+    // `scheduled_timers_` stays strictly descending without duplicates.
+    scheduled_timers_.push_back(deadline);
+    // Capture only `deadline` so the lambda fits in `absl::AnyInvocable`'s
+    // inline storage.
+    parallelism_internal::ScheduleAt(
+        deadline, [deadline] { Impl::global().TimerCallback(deadline); });
+  }
+
+  void EraseScheduledTimer(absl::Time deadline)
+      ABSL_EXCLUSIVE_LOCKS_REQUIRED(mutex_) {
+    // Scan from the back because `scheduled_timers_` has the earliest deadline
+    // at `back()` and timers normally fire in chronological order, so
+    // `deadline` is usually at or near `back()` and `erase()` rarely shifts
+    // elements.
+    auto iter = scheduled_timers_.end();
+    do {
+      ABSL_DCHECK(iter != scheduled_timers_.begin())
+          << "Failed invariant of BackgroundCleaner: scheduled timer not found";
+      --iter;
+    } while (*iter != deadline);
+    scheduled_timers_.erase(iter);
   }
 
   void FinishCleaning() ABSL_EXCLUSIVE_LOCKS_REQUIRED(mutex_) {
@@ -172,15 +228,26 @@ class BackgroundCleaner::Impl {
   // as the sentinel, sorted by their `deadline` which is never
   // `absl::InfiniteFuture()`.
   Entry head_ ABSL_GUARDED_BY(mutex_);
-  // If not `nullptr`, this entry is currently being cleaned. This is used to
-  // avoid a race between `Cancel()` and cleaning.
+  // If not `nullptr`, this entry is currently being cleaned (or a cleaning task
+  // is scheduled and will arm the next timer before clearing it). This is used
+  // to avoid a race between `Cancel()` and cleaning.
   Entry* current_entry_ ABSL_GUARDED_BY(mutex_) = nullptr;
-  // If `true`, the next deadline might have been reduced since the background
-  // thread started waiting for it. This wakes up the thread and lets it recheck
-  // the next deadline.
-  bool deadline_reduced_ ABSL_GUARDED_BY(mutex_) = false;
-  // If `true`, the background thread is active.
-  bool background_thread_running_ ABSL_GUARDED_BY(mutex_) = false;
+  // Deadlines of live `ScheduleAt()` timers in strictly descending order
+  // (earliest at `back()`), so a new timer is only scheduled when needed
+  // earlier than all existing ones.
+  std::vector<absl::Time> scheduled_timers_ ABSL_GUARDED_BY(mutex_);
+  // Cached upper bound on scheduled timer deadlines (`now + kMaxTimerDelay`),
+  // refreshed lazily when a deadline exceeds it so normal `Schedule()` calls do
+  // not need to call `absl::Now()`.
+  absl::Time max_timer_deadline_ ABSL_GUARDED_BY(mutex_) = absl::InfinitePast();
+  // Arguments for the first iteration of `RunTimerCleaning()`, stored here so
+  // the scheduled lambda captures only `this` and fits in
+  // `absl::AnyInvocable`'s inline storage. Written in `TimerCallback()` while
+  // `current_entry_ != nullptr` before scheduling `RunTimerCleaning()`, and
+  // read in `RunTimerCleaning()` before `FinishCleaning()` clears
+  // `current_entry_`.
+  Client* current_client_ = nullptr;
+  absl::Time current_now_;
 };
 
 void BackgroundCleaner::ScheduleSlow(absl::Time deadline) {

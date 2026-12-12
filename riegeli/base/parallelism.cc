@@ -16,14 +16,17 @@
 
 #include <stddef.h>
 
+#include <algorithm>
 #include <thread>
 #include <utility>
+#include <vector>
 
 #include "absl/base/no_destructor.h"
 #include "absl/base/thread_annotations.h"
 #include "absl/container/chunked_queue.h"
 #include "absl/functional/any_invocable.h"
 #include "absl/synchronization/mutex.h"
+#include "absl/time/clock.h"
 #include "absl/time/time.h"
 
 namespace riegeli::parallelism_internal {
@@ -74,11 +77,86 @@ inline void ThreadPool::Schedule(absl::AnyInvocable<void() &&> task) {
   }).detach();
 }
 
+// A timer queue backed by a lazily scheduled `Schedule()` task that runs
+// scheduled tasks inline when their deadlines arrive.
+class TimerQueue {
+ public:
+  TimerQueue() = default;
+
+  TimerQueue(const TimerQueue&) = delete;
+  TimerQueue& operator=(const TimerQueue&) = delete;
+
+  void ScheduleAt(absl::Time deadline, absl::AnyInvocable<void() &&> task);
+
+ private:
+  struct Entry {
+    absl::Time deadline;
+    absl::AnyInvocable<void() &&> task;
+  };
+
+  // Min-heap comparator (earliest deadline at `front()`).
+  struct Compare {
+    bool operator()(const Entry& a, const Entry& b) const {
+      return a.deadline > b.deadline;
+    }
+  };
+
+  void Run();
+
+  absl::Mutex mutex_;
+  std::vector<Entry> entries_ ABSL_GUARDED_BY(mutex_);
+  bool deadline_reduced_ ABSL_GUARDED_BY(mutex_) = false;
+  bool task_running_ ABSL_GUARDED_BY(mutex_) = false;
+};
+
+inline void TimerQueue::ScheduleAt(absl::Time deadline,
+                                   absl::AnyInvocable<void() &&> task) {
+  {
+    absl::MutexLock lock(mutex_);
+    const bool earlier =
+        entries_.empty() || deadline < entries_.front().deadline;
+    entries_.push_back(Entry{deadline, std::move(task)});
+    std::push_heap(entries_.begin(), entries_.end(), Compare());
+    if (earlier) deadline_reduced_ = true;
+    if (task_running_) return;
+    task_running_ = true;
+  }
+  Schedule([this] { Run(); });
+}
+
+inline void TimerQueue::Run() {
+  for (;;) {
+    absl::AnyInvocable<void() &&> task;
+    {
+      absl::MutexLock lock(mutex_);
+      for (;;) {
+        if (entries_.empty()) {
+          task_running_ = false;
+          return;
+        }
+        if (entries_.front().deadline <= absl::Now()) break;
+        deadline_reduced_ = false;
+        mutex_.AwaitWithDeadline(absl::Condition(&deadline_reduced_),
+                                 entries_.front().deadline);
+      }
+      std::pop_heap(entries_.begin(), entries_.end(), Compare());
+      task = std::move(entries_.back().task);
+      entries_.pop_back();
+    }
+    std::move(task)();
+  }
+}
+
 }  // namespace
 
 void Schedule(absl::AnyInvocable<void() &&> task) {
   static absl::NoDestructor<ThreadPool> thread_pool;
   thread_pool->Schedule(std::move(task));
+}
+
+void ScheduleAt(absl::Time deadline, absl::AnyInvocable<void() &&> task) {
+  static absl::NoDestructor<TimerQueue> timer_queue;
+  timer_queue->ScheduleAt(deadline, std::move(task));
 }
 
 }  // namespace riegeli::parallelism_internal

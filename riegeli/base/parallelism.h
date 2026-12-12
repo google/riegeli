@@ -16,11 +16,18 @@
 #define RIEGELI_BASE_PARALLELISM_H_
 
 #include "absl/functional/any_invocable.h"
+#include "absl/time/time.h"
 
 namespace riegeli::parallelism_internal {
 
 // Schedules `task` to be executed asynchronously.
 void Schedule(absl::AnyInvocable<void() &&> task);
+
+// Schedules `task` to be executed asynchronously at `deadline`.
+//
+// `task` runs on a timer thread and must be lightweight and non-blocking;
+// heavier or blocking work should be dispatched to `Schedule()`.
+void ScheduleAt(absl::Time deadline, absl::AnyInvocable<void() &&> task);
 
 }  // namespace riegeli::parallelism_internal
 
