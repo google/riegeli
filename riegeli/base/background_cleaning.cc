@@ -103,7 +103,7 @@ void BackgroundCleaner::ScheduleCleaningSlow(Token token, absl::Time deadline) {
   // Start a background thread if needed.
   if (!no_background_thread_) return;
   no_background_thread_ = false;
-  internal::ThreadPool::global().Schedule([this] {
+  parallelism_internal::Schedule([this] {
     absl::MutexLock lock(mutex_);
     BackgroundThread();
     no_background_thread_ = true;

@@ -19,32 +19,40 @@
 #include <thread>
 #include <utility>
 
+#include "absl/base/no_destructor.h"
 #include "absl/base/thread_annotations.h"
 #include "absl/container/chunked_queue.h"
 #include "absl/functional/any_invocable.h"
-#include "absl/log/absl_check.h"
 #include "absl/synchronization/mutex.h"
 #include "absl/time/time.h"
-#include "riegeli/base/global.h"
 
-namespace riegeli::internal {
+namespace riegeli::parallelism_internal {
 
-ThreadPool::~ThreadPool() {
-  absl::MutexLock lock(mutex_);
-  exiting_ = true;
-  mutex_.Await(absl::Condition(
-      +[](size_t* num_threads) { return *num_threads == 0; }, &num_threads_));
-}
+namespace {
 
-void ThreadPool::Schedule(absl::AnyInvocable<void() &&> task) {
+// A thread pool with lazily created worker threads, without a thread count
+// limit. Worker threads exit after being idle for one minute.
+class ThreadPool {
+ public:
+  ThreadPool() = default;
+
+  ThreadPool(const ThreadPool&) = delete;
+  ThreadPool& operator=(const ThreadPool&) = delete;
+
+  void Schedule(absl::AnyInvocable<void() &&> task);
+
+ private:
+  absl::Mutex mutex_;
+  size_t num_idle_threads_ ABSL_GUARDED_BY(mutex_) = 0;
+  absl::chunked_queue<absl::AnyInvocable<void() &&>> tasks_
+      ABSL_GUARDED_BY(mutex_);
+};
+
+inline void ThreadPool::Schedule(absl::AnyInvocable<void() &&> task) {
   {
     absl::MutexLock lock(mutex_);
-    ABSL_DCHECK(!exiting_)
-        << "Failed precondition of ThreadPool::Schedule(): no new threads may "
-           "be scheduled while the thread pool is exiting";
     tasks_.push_back(std::move(task));
     if (num_idle_threads_ >= tasks_.size()) return;
-    ++num_threads_;
   }
   std::thread([this] {
     for (;;) {
@@ -52,17 +60,12 @@ void ThreadPool::Schedule(absl::AnyInvocable<void() &&> task) {
       ++num_idle_threads_;
       mutex_.AwaitWithTimeout(
           absl::Condition(
-              +[](ThreadPool* self)
-                   ABSL_EXCLUSIVE_LOCKS_REQUIRED(self->mutex_) {
-                     return !self->tasks_.empty() || self->exiting_;
-                   },
+              +[](ThreadPool* self) ABSL_EXCLUSIVE_LOCKS_REQUIRED(
+                   self->mutex_) { return !self->tasks_.empty(); },
               this),
-          absl::Seconds(1));
+          absl::Minutes(1));
       --num_idle_threads_;
-      if (tasks_.empty() || exiting_) {
-        --num_threads_;
-        return;
-      }
+      if (tasks_.empty()) return;
       absl::AnyInvocable<void() &&> task = std::move(tasks_.front());
       tasks_.pop_front();
       lock.Release();
@@ -71,8 +74,11 @@ void ThreadPool::Schedule(absl::AnyInvocable<void() &&> task) {
   }).detach();
 }
 
-ThreadPool& ThreadPool::global() {
-  return Global([] { return ThreadPool(); });
+}  // namespace
+
+void Schedule(absl::AnyInvocable<void() &&> task) {
+  static absl::NoDestructor<ThreadPool> thread_pool;
+  thread_pool->Schedule(std::move(task));
 }
 
-}  // namespace riegeli::internal
+}  // namespace riegeli::parallelism_internal
