@@ -16,8 +16,6 @@
 
 #include <stddef.h>
 
-#include <optional>
-
 #include "absl/base/optimization.h"
 #include "absl/log/absl_check.h"
 #include "absl/strings/cord.h"
@@ -56,9 +54,8 @@ inline bool NullBackwardWriter::MakeBuffer(size_t min_length,
   return true;
 }
 
-void NullBackwardWriter::SetWriteSizeHintImpl(
-    std::optional<Position> write_size_hint) {
-  buffer_sizer_.set_write_size_hint(pos(), write_size_hint);
+void NullBackwardWriter::HintWriteLengthImpl(Position hinted_length) {
+  buffer_sizer_.set_hinted_length(pos(), hinted_length);
 }
 
 bool NullBackwardWriter::PushSlow(size_t min_length,

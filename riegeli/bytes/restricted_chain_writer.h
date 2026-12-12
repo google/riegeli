@@ -37,7 +37,7 @@ namespace riegeli {
 //
 // In comparison to `ChainWriter`, `RestrictedChainWriter` always owns the
 // destination `Chain` by value, and does not support appending, tuning block
-// sizes, effective `SetWriteSizeHint()`, effective `Flush()`, `Seek()`,
+// sizes, effective `HintWriteLength()`, effective `Flush()`, `Seek()`,
 // `Size()`, `Truncate()`, nor `ReadMode()`.
 //
 // It is intended to be used together with `WriterStringifySink` which needs

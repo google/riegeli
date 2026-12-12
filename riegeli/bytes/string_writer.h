@@ -99,7 +99,7 @@ class StringWriterBase : public Writer {
   bool uses_secondary_buffer() const { return !secondary_buffer_.empty(); }
 
   void Done() override;
-  void SetWriteSizeHintImpl(std::optional<Position> write_size_hint) override;
+  void HintWriteLengthImpl(Position hinted_length) override;
   bool PushSlow(size_t min_length, size_t recommended_length) override;
   using Writer::WriteSlow;
   bool WriteSlow(absl::string_view src) override;

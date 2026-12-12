@@ -27,7 +27,6 @@
 #include "absl/status/status.h"
 #include "absl/strings/cord.h"
 #include "absl/strings/string_view.h"
-#include "riegeli/base/arithmetic.h"
 #include "riegeli/base/chain.h"
 #include "riegeli/base/dependency.h"
 #include "riegeli/base/external_ref.h"
@@ -189,7 +188,7 @@ class PrefixLimitingWriter : public PrefixLimitingWriterBase {
 
  protected:
   void Done() override;
-  void SetWriteSizeHintImpl(std::optional<Position> write_size_hint) override;
+  void HintWriteLengthImpl(Position hinted_length) override;
   bool FlushImpl(FlushType flush_type) override;
 
  private:
@@ -316,14 +315,11 @@ void PrefixLimitingWriter<Dest>::Done() {
 }
 
 template <typename Dest>
-void PrefixLimitingWriter<Dest>::SetWriteSizeHintImpl(
-    std::optional<Position> write_size_hint) {
+void PrefixLimitingWriter<Dest>::HintWriteLengthImpl(Position hinted_length) {
   if (dest_.IsOwning()) {
+    if (ABSL_PREDICT_FALSE(!ok())) return;
     SyncBuffer(*dest_);
-    dest_->SetWriteSizeHint(
-        write_size_hint == std::nullopt
-            ? std::nullopt
-            : std::make_optional(SaturatingAdd(base_pos(), *write_size_hint)));
+    dest_->HintWriteLength(hinted_length);
     MakeBuffer(*dest_);
   }
 }

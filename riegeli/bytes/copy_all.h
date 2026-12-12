@@ -88,9 +88,9 @@ absl::Status CopyAll(Src&& src, Dest&& dest,
 namespace copy_all_internal {
 
 absl::Status CopyAllImpl(Reader& src, Writer& dest, Position max_length,
-                         Position* length_read, bool set_write_size_hint);
+                         Position* length_read, bool hint_write_length);
 absl::Status CopyAllImpl(Reader& src, BackwardWriter& dest, size_t max_length,
-                         bool set_write_size_hint);
+                         bool hint_write_length);
 
 }  // namespace copy_all_internal
 
@@ -103,7 +103,7 @@ inline absl::Status CopyAll(Src&& src, Dest&& dest, Position max_length,
                             Position* length_read) {
   DependencyRef<Reader*, Src> src_dep(std::forward<Src>(src));
   DependencyRef<Writer*, Dest> dest_dep(std::forward<Dest>(dest));
-  if (src_dep.IsOwning()) src_dep->SetReadAllHint(true);
+  if (src_dep.IsOwning()) src_dep->HintReadAll();
   absl::Status status = copy_all_internal::CopyAllImpl(
       *src_dep, *dest_dep, max_length, length_read, dest_dep.IsOwning());
   if (dest_dep.IsOwning()) {
@@ -137,7 +137,7 @@ template <
 inline absl::Status CopyAll(Src&& src, Dest&& dest, size_t max_length) {
   DependencyRef<Reader*, Src> src_dep(std::forward<Src>(src));
   DependencyRef<BackwardWriter*, Dest> dest_dep(std::forward<Dest>(dest));
-  if (src_dep.IsOwning()) src_dep->SetReadAllHint(true);
+  if (src_dep.IsOwning()) src_dep->HintReadAll();
   absl::Status status = copy_all_internal::CopyAllImpl(
       *src_dep, *dest_dep, max_length, dest_dep.IsOwning());
   if (dest_dep.IsOwning()) {

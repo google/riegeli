@@ -49,7 +49,7 @@ class SplittingWriterBase : public PushableWriter {
   void Reset();
 
   void DoneBehindScratch() override;
-  void SetWriteSizeHintImpl(std::optional<Position> write_size_hint) override;
+  void HintWriteLengthImpl(Position hinted_length) override;
 
   // Returns the shard `Writer`.
   virtual Writer* ShardWriter() ABSL_ATTRIBUTE_LIFETIME_BOUND = 0;
@@ -172,7 +172,7 @@ class SplittingWriterBase : public PushableWriter {
   template <typename SrcReader, typename Src>
   bool WriteInternal(Src&& src);
 
-  std::optional<Position> size_hint_;
+  std::optional<Position> hinted_size_;
 
   // The limit of `pos()` for data written to the current shard.
   Position shard_pos_limit_ = 0;
@@ -232,26 +232,26 @@ class SplittingWriter : public SplittingWriterBase {
 inline SplittingWriterBase::SplittingWriterBase(
     SplittingWriterBase&& that) noexcept
     : PushableWriter(static_cast<PushableWriter&&>(that)),
-      size_hint_(that.size_hint_),
+      hinted_size_(that.hinted_size_),
       shard_pos_limit_(that.shard_pos_limit_) {}
 
 inline SplittingWriterBase& SplittingWriterBase::operator=(
     SplittingWriterBase&& that) noexcept {
   PushableWriter::operator=(static_cast<PushableWriter&&>(that));
-  size_hint_ = that.size_hint_;
+  hinted_size_ = that.hinted_size_;
   shard_pos_limit_ = that.shard_pos_limit_;
   return *this;
 }
 
 inline void SplittingWriterBase::Reset(Closed) {
   PushableWriter::Reset(kClosed);
-  size_hint_ = std::nullopt;
+  hinted_size_ = std::nullopt;
   shard_pos_limit_ = 0;
 }
 
 inline void SplittingWriterBase::Reset() {
   PushableWriter::Reset();
-  size_hint_ = std::nullopt;
+  hinted_size_ = std::nullopt;
   shard_pos_limit_ = 0;
 }
 

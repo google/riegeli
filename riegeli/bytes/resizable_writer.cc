@@ -57,19 +57,18 @@ inline void ResizableWriterBase::MakeSecondaryBuffer(
   set_buffer(buffer.data(), buffer.size());
 }
 
-void ResizableWriterBase::SetWriteSizeHintImpl(
-    std::optional<Position> write_size_hint) {
-  if (write_size_hint == std::nullopt || ABSL_PREDICT_FALSE(!ok())) return;
-  const size_t size_hint =
+void ResizableWriterBase::HintWriteLengthImpl(Position hinted_length) {
+  if (ABSL_PREDICT_FALSE(!ok())) return;
+  const size_t hinted_size =
       UnsignedMax(SaturatingAdd(IntCast<size_t>(pos()),
-                                SaturatingIntCast<size_t>(*write_size_hint)),
+                                SaturatingIntCast<size_t>(hinted_length)),
                   written_size_);
   if (!uses_secondary_buffer()) {
-    GrowDestAndMakeBuffer(size_hint);
+    GrowDestAndMakeBuffer(hinted_size);
     return;
   }
   SyncSecondaryBuffer();
-  if (ABSL_PREDICT_FALSE(!GrowDestAndMakeBuffer(size_hint))) return;
+  if (ABSL_PREDICT_FALSE(!GrowDestAndMakeBuffer(hinted_size))) return;
   secondary_buffer_.CopyTo(cursor() - secondary_buffer_.size());
   secondary_buffer_.Clear();
 }

@@ -105,7 +105,7 @@ class FramedSnappyWriterBase : public PushableWriter {
   void Done() override;
   ABSL_ATTRIBUTE_COLD absl::Status AnnotateStatusImpl(
       absl::Status status) override;
-  void SetWriteSizeHintImpl(std::optional<Position> write_size_hint) override;
+  void HintWriteLengthImpl(Position hinted_length) override;
   bool PushBehindScratch(size_t recommended_length) override;
   bool FlushBehindScratch(FlushType flush_type) override;
   Reader* ReadModeBehindScratch(Position initial_pos) override;
@@ -122,7 +122,7 @@ class FramedSnappyWriterBase : public PushableWriter {
   bool PushInternal(Writer& dest);
 
   int compression_level_ = Options::kDefaultCompressionLevel;
-  std::optional<Position> size_hint_;
+  std::optional<Position> hinted_size_;
   Position initial_compressed_pos_ = 0;
   // Buffered uncompressed data.
   Buffer uncompressed_;
@@ -201,7 +201,7 @@ inline FramedSnappyWriterBase::FramedSnappyWriterBase(
     FramedSnappyWriterBase&& that) noexcept
     : PushableWriter(static_cast<PushableWriter&&>(that)),
       compression_level_(that.compression_level_),
-      size_hint_(that.size_hint_),
+      hinted_size_(that.hinted_size_),
       initial_compressed_pos_(that.initial_compressed_pos_),
       uncompressed_(std::move(that.uncompressed_)),
       associated_reader_(std::move(that.associated_reader_)) {}
@@ -210,7 +210,7 @@ inline FramedSnappyWriterBase& FramedSnappyWriterBase::operator=(
     FramedSnappyWriterBase&& that) noexcept {
   PushableWriter::operator=(static_cast<PushableWriter&&>(that));
   compression_level_ = that.compression_level_;
-  size_hint_ = that.size_hint_;
+  hinted_size_ = that.hinted_size_;
   initial_compressed_pos_ = that.initial_compressed_pos_;
   uncompressed_ = std::move(that.uncompressed_);
   associated_reader_ = std::move(that.associated_reader_);
@@ -220,7 +220,7 @@ inline FramedSnappyWriterBase& FramedSnappyWriterBase::operator=(
 inline void FramedSnappyWriterBase::Reset(Closed) {
   PushableWriter::Reset(kClosed);
   compression_level_ = Options::kDefaultCompressionLevel;
-  size_hint_ = std::nullopt;
+  hinted_size_ = std::nullopt;
   initial_compressed_pos_ = 0;
   uncompressed_ = Buffer();
   associated_reader_.Reset();
@@ -229,7 +229,7 @@ inline void FramedSnappyWriterBase::Reset(Closed) {
 inline void FramedSnappyWriterBase::Reset() {
   PushableWriter::Reset();
   compression_level_ = Options::kDefaultCompressionLevel;
-  size_hint_ = std::nullopt;
+  hinted_size_ = std::nullopt;
   initial_compressed_pos_ = 0;
   associated_reader_.Reset();
 }

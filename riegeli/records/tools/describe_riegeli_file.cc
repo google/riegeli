@@ -80,7 +80,7 @@ absl::Status DescribeFileMetadataChunk(const Chunk& chunk,
   ChainReader data_reader(&chunk.data);
   TransposeDecoder transpose_decoder;
   ChainBackwardWriter serialized_metadata_writer;
-  serialized_metadata_writer.SetWriteSizeHint(chunk.header.decoded_data_size());
+  serialized_metadata_writer.HintWriteLength(chunk.header.decoded_data_size());
   std::vector<size_t> limits;
   const bool decode_ok = transpose_decoder.Decode(
       1, chunk.header.decoded_data_size(), FieldProjection::All(), data_reader,
@@ -231,7 +231,7 @@ absl::Status DescribeTransposedChunk(
     } else {
       dest_writer = riegeli::Maker<NullBackwardWriter>();
     }
-    dest_writer->SetWriteSizeHint(chunk.header.decoded_data_size());
+    dest_writer->HintWriteLength(chunk.header.decoded_data_size());
     std::vector<size_t> limits;
     const bool decode_ok = transpose_decoder.Decode(
         chunk.header.num_records(), chunk.header.decoded_data_size(),

@@ -18,7 +18,6 @@
 #include <stdint.h>
 
 #include <memory>
-#include <optional>
 #include <utility>
 
 #include "absl/base/optimization.h"
@@ -136,16 +135,13 @@ absl::Status BrotliWriterBase::AnnotateOverDest(absl::Status status) {
   return status;
 }
 
-void BrotliWriterBase::SetWriteSizeHintImpl(
-    std::optional<Position> write_size_hint) {
-  BufferedWriter::SetWriteSizeHintImpl(write_size_hint);
+void BrotliWriterBase::HintWriteLengthImpl(Position hinted_length) {
+  BufferedWriter::HintWriteLengthImpl(hinted_length);
   if (ABSL_PREDICT_FALSE(!ok())) return;
   // Ignore failure if compression already started.
-  BrotliEncoderSetParameter(compressor_.get(), BROTLI_PARAM_SIZE_HINT,
-                            write_size_hint == std::nullopt
-                                ? 0
-                                : SaturatingIntCast<uint32_t>(
-                                      SaturatingAdd(pos(), *write_size_hint)));
+  BrotliEncoderSetParameter(
+      compressor_.get(), BROTLI_PARAM_SIZE_HINT,
+      SaturatingIntCast<uint32_t>(SaturatingAdd(pos(), hinted_length)));
 }
 
 bool BrotliWriterBase::WriteInternal(absl::string_view src) {

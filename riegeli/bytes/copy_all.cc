@@ -42,13 +42,13 @@ ABSL_ATTRIBUTE_COLD absl::Status MaxLengthExceeded(Reader& src,
 }
 
 absl::Status CopyAllImpl(Reader& src, Writer& dest, Position max_length,
-                         bool set_write_size_hint) {
+                         bool hint_write_length) {
   if (src.SupportsSize()) {
     const std::optional<Position> size = src.Size();
     if (ABSL_PREDICT_FALSE(size == std::nullopt)) return src.status();
     const Position remaining = SaturatingSub(*size, src.pos());
     if (ABSL_PREDICT_FALSE(remaining > max_length)) {
-      if (set_write_size_hint) dest.SetWriteSizeHint(max_length);
+      if (hint_write_length) dest.HintWriteLength(max_length);
       if (ABSL_PREDICT_FALSE(!src.Copy(max_length, dest))) {
         if (ABSL_PREDICT_FALSE(!dest.ok())) return dest.status();
         if (ABSL_PREDICT_FALSE(!src.ok())) return src.status();
@@ -56,7 +56,7 @@ absl::Status CopyAllImpl(Reader& src, Writer& dest, Position max_length,
       }
       return MaxLengthExceeded(src, max_length);
     }
-    if (set_write_size_hint) dest.SetWriteSizeHint(remaining);
+    if (hint_write_length) dest.HintWriteLength(remaining);
     if (ABSL_PREDICT_FALSE(!src.Copy(remaining, dest))) {
       if (ABSL_PREDICT_FALSE(!dest.ok())) return dest.status();
       if (ABSL_PREDICT_FALSE(!src.ok())) return src.status();
@@ -83,13 +83,13 @@ absl::Status CopyAllImpl(Reader& src, Writer& dest, Position max_length,
 }  // namespace
 
 absl::Status CopyAllImpl(Reader& src, Writer& dest, Position max_length,
-                         Position* length_read, bool set_write_size_hint) {
+                         Position* length_read, bool hint_write_length) {
   if (length_read == nullptr) {
-    return CopyAllImpl(src, dest, max_length, set_write_size_hint);
+    return CopyAllImpl(src, dest, max_length, hint_write_length);
   }
   const Position pos_before = src.pos();
   const absl::Status status =
-      CopyAllImpl(src, dest, max_length, set_write_size_hint);
+      CopyAllImpl(src, dest, max_length, hint_write_length);
   ABSL_DCHECK_GE(src.pos(), pos_before)
       << "CopyAllImpl(Writer&) decreased src.pos()";
   ABSL_DCHECK_LE(src.pos() - pos_before, max_length)
@@ -99,7 +99,7 @@ absl::Status CopyAllImpl(Reader& src, Writer& dest, Position max_length,
 }
 
 absl::Status CopyAllImpl(Reader& src, BackwardWriter& dest, size_t max_length,
-                         bool set_write_size_hint) {
+                         bool hint_write_length) {
   if (src.SupportsSize()) {
     const std::optional<Position> size = src.Size();
     if (ABSL_PREDICT_FALSE(size == std::nullopt)) return src.status();
@@ -110,7 +110,7 @@ absl::Status CopyAllImpl(Reader& src, BackwardWriter& dest, size_t max_length,
       }
       return MaxLengthExceeded(src, max_length);
     }
-    if (set_write_size_hint) dest.SetWriteSizeHint(remaining);
+    if (hint_write_length) dest.HintWriteLength(remaining);
     if (ABSL_PREDICT_FALSE(!src.Copy(IntCast<size_t>(remaining), dest))) {
       if (ABSL_PREDICT_FALSE(!dest.ok())) return dest.status();
       if (ABSL_PREDICT_FALSE(!src.ok())) return src.status();

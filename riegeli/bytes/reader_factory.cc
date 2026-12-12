@@ -57,7 +57,7 @@ class ReaderFactoryBase::ConcurrentReader : public PullableReader {
   void Done() override;
   ABSL_ATTRIBUTE_COLD absl::Status AnnotateStatusImpl(
       absl::Status status) override;
-  void SetReadAllHintImpl(bool read_all_hint) override;
+  void HintReadAllImpl() override;
   bool PullBehindScratch(size_t recommended_length) override;
   using PullableReader::ReadBehindScratch;
   bool ReadBehindScratch(size_t length, char* dest) override;
@@ -143,9 +143,8 @@ inline bool ReaderFactoryBase::ConcurrentReader::ReadSome() {
   return true;
 }
 
-void ReaderFactoryBase::ConcurrentReader::SetReadAllHintImpl(
-    bool read_all_hint) {
-  buffer_sizer_.set_read_all_hint(read_all_hint);
+void ReaderFactoryBase::ConcurrentReader::HintReadAllImpl() {
+  buffer_sizer_.set_hinted_read_all();
 }
 
 bool ReaderFactoryBase::ConcurrentReader::PullBehindScratch(
@@ -558,7 +557,7 @@ bool ReaderFactoryBase::ConcurrentReader::SyncBehindScratch(
 }
 
 bool ReaderFactoryBase::ConcurrentReader::ToleratesReadingAhead() {
-  if (buffer_sizer_.read_all_hint()) return true;
+  if (buffer_sizer_.hinted_read_all()) return true;
   if (ABSL_PREDICT_FALSE(!ok())) return false;
   absl::MutexLock lock(shared_->mutex);
   return shared_->reader->ToleratesReadingAhead();

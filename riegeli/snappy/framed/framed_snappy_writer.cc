@@ -18,7 +18,6 @@
 #include <stdint.h>
 
 #include <cstring>
-#include <optional>
 #include <utility>
 
 #include "absl/base/optimization.h"
@@ -85,13 +84,8 @@ absl::Status FramedSnappyWriterBase::AnnotateOverDest(absl::Status status) {
   return status;
 }
 
-void FramedSnappyWriterBase::SetWriteSizeHintImpl(
-    std::optional<Position> write_size_hint) {
-  if (write_size_hint == std::nullopt) {
-    size_hint_ = std::nullopt;
-  } else {
-    size_hint_ = SaturatingAdd(pos(), *write_size_hint);
-  }
+void FramedSnappyWriterBase::HintWriteLengthImpl(Position hinted_length) {
+  hinted_size_ = SaturatingAdd(pos(), hinted_length);
 }
 
 bool FramedSnappyWriterBase::PushBehindScratch(size_t recommended_length) {
@@ -107,7 +101,7 @@ bool FramedSnappyWriterBase::PushBehindScratch(size_t recommended_length) {
   if (ABSL_PREDICT_FALSE(start_pos() == kMaxPosition)) return FailOverflow();
   const size_t length = UnsignedMin(
       ApplyBufferConstraints(
-          ApplySizeHint(snappy::kBlockSize, size_hint_, start_pos()), 1,
+          ApplySizeHint(snappy::kBlockSize, hinted_size_, start_pos()), 1,
           recommended_length, snappy::kBlockSize),
       kMaxPosition - start_pos());
   uncompressed_.Reset(length);

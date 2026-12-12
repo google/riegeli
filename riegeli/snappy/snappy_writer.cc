@@ -97,14 +97,9 @@ absl::Status SnappyWriterBase::AnnotateOverDest(absl::Status status) {
   return status;
 }
 
-void SnappyWriterBase::SetWriteSizeHintImpl(
-    std::optional<Position> write_size_hint) {
-  if (write_size_hint == std::nullopt) {
-    options_.set_size_hint(std::nullopt);
-  } else {
-    options_.set_size_hint(
-        SaturatingIntCast<size_t>(SaturatingAdd(pos(), *write_size_hint)));
-  }
+void SnappyWriterBase::HintWriteLengthImpl(Position hinted_length) {
+  options_.set_size_hint(
+      SaturatingIntCast<size_t>(SaturatingAdd(pos(), hinted_length)));
 }
 
 bool SnappyWriterBase::PushSlow(size_t min_length, size_t recommended_length) {

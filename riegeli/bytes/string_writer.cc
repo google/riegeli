@@ -129,23 +129,22 @@ inline void StringWriterBase::MakeSecondaryBuffer(size_t min_length,
   set_buffer(buffer.data(), buffer.size());
 }
 
-void StringWriterBase::SetWriteSizeHintImpl(
-    std::optional<Position> write_size_hint) {
-  if (write_size_hint == std::nullopt || ABSL_PREDICT_FALSE(!ok())) return;
+void StringWriterBase::HintWriteLengthImpl(Position hinted_length) {
+  if (ABSL_PREDICT_FALSE(!ok())) return;
   std::string& dest = *DestString();
   ABSL_DCHECK_GE(dest.size(), limit_pos() - secondary_buffer_.size())
       << "StringWriter destination changed unexpectedly";
   const size_t cursor_index = IntCast<size_t>(pos());
-  const size_t size_hint = UnsignedMax(
-      SaturatingAdd(cursor_index, SaturatingIntCast<size_t>(*write_size_hint)),
+  const size_t hinted_size = UnsignedMax(
+      SaturatingAdd(cursor_index, SaturatingIntCast<size_t>(hinted_length)),
       written_size_);
   if (!uses_secondary_buffer()) {
-    GrowDestAndMakeBuffer(dest, cursor_index, size_hint);
+    GrowDestAndMakeBuffer(dest, cursor_index, hinted_size);
     return;
   }
   SyncSecondaryBuffer();
   dest.erase(used_dest_size());
-  StringReserveAmortized(dest, size_hint);
+  StringReserveAmortized(dest, hinted_size);
   std::move(secondary_buffer_).AppendTo(dest);
   secondary_buffer_.Clear();
   MakeDestBuffer(dest, cursor_index);

@@ -253,7 +253,7 @@ class XzReader : public XzReaderBase {
 
  protected:
   void Done() override;
-  void SetReadAllHintImpl(bool read_all_hint) override;
+  void HintReadAllImpl() override;
   void VerifyEndImpl() override;
 
  private:
@@ -360,9 +360,9 @@ void XzReader<Src>::Done() {
 }
 
 template <typename Src>
-void XzReader<Src>::SetReadAllHintImpl(bool read_all_hint) {
-  XzReaderBase::SetReadAllHintImpl(read_all_hint);
-  if (src_.IsOwning()) src_->SetReadAllHint(read_all_hint);
+void XzReader<Src>::HintReadAllImpl() {
+  XzReaderBase::HintReadAllImpl();
+  if (src_.IsOwning() && ABSL_PREDICT_TRUE(ok())) src_->HintReadAll();
 }
 
 template <typename Src>

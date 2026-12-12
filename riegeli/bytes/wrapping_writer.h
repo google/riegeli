@@ -136,7 +136,7 @@ class WrappingWriter : public WrappingWriterBase {
 
  protected:
   void Done() override;
-  void SetWriteSizeHintImpl(std::optional<Position> write_size_hint) override;
+  void HintWriteLengthImpl(Position hinted_length) override;
   bool FlushImpl(FlushType flush_type) override;
 
  private:
@@ -228,11 +228,11 @@ void WrappingWriter<Dest>::Done() {
 }
 
 template <typename Dest>
-void WrappingWriter<Dest>::SetWriteSizeHintImpl(
-    std::optional<Position> write_size_hint) {
+void WrappingWriter<Dest>::HintWriteLengthImpl(Position hinted_length) {
   if (dest_.IsOwning()) {
+    if (ABSL_PREDICT_FALSE(!ok())) return;
     SyncBuffer(*dest_);
-    dest_->SetWriteSizeHint(write_size_hint);
+    dest_->HintWriteLength(hinted_length);
     MakeBuffer(*dest_);
   }
 }

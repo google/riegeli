@@ -122,7 +122,7 @@ void ZstdWriterBase::Initialize(Writer* dest, int compression_level,
     }
   }
   if (pledged_size_ != std::nullopt) {
-    BufferedWriter::SetWriteSizeHintImpl(*pledged_size_);
+    BufferedWriter::HintWriteLengthImpl(*pledged_size_);
     const size_t result = ZSTD_CCtx_setPledgedSrcSize(
         compressor_.get(), IntCast<unsigned long long>(*pledged_size_));
     if (ABSL_PREDICT_FALSE(ZSTD_isError(result))) {
@@ -185,16 +185,13 @@ absl::Status ZstdWriterBase::AnnotateOverDest(absl::Status status) {
   return status;
 }
 
-void ZstdWriterBase::SetWriteSizeHintImpl(
-    std::optional<Position> write_size_hint) {
-  BufferedWriter::SetWriteSizeHintImpl(write_size_hint);
+void ZstdWriterBase::HintWriteLengthImpl(Position hinted_length) {
+  BufferedWriter::HintWriteLengthImpl(hinted_length);
   if (ABSL_PREDICT_FALSE(!ok()) || compressor_ == nullptr) return;
   // Ignore failure if compression already started.
   ZSTD_CCtx_setParameter(
       compressor_.get(), ZSTD_c_srcSizeHint,
-      write_size_hint == std::nullopt
-          ? 0
-          : SaturatingIntCast<int>(SaturatingAdd(pos(), *write_size_hint)));
+      SaturatingIntCast<int>(SaturatingAdd(pos(), hinted_length)));
 }
 
 bool ZstdWriterBase::WriteInternal(absl::string_view src) {

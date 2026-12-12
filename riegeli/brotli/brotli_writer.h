@@ -17,7 +17,6 @@
 
 #include <limits>
 #include <memory>
-#include <optional>
 #include <utility>
 
 #include "absl/base/attributes.h"
@@ -179,7 +178,7 @@ class BrotliWriterBase : public BufferedWriter {
   void Done() override;
   ABSL_ATTRIBUTE_COLD absl::Status AnnotateStatusImpl(
       absl::Status status) override;
-  void SetWriteSizeHintImpl(std::optional<Position> write_size_hint) override;
+  void HintWriteLengthImpl(Position hinted_length) override;
   bool WriteInternal(absl::string_view src) override;
   bool FlushBehindBuffer(absl::string_view src, FlushType flush_type) override;
   Reader* ReadModeBehindBuffer(Position initial_pos) override;

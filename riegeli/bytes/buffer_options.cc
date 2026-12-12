@@ -67,7 +67,7 @@ size_t ReadBufferSizer::BufferLength(Position pos, size_t min_length,
       UnsignedMax(pos - base_pos_, buffer_length_from_last_run_,
                   buffer_options_.min_buffer_size()),
       min_length, recommended_length, buffer_options_.max_buffer_size(),
-      exact_size(), pos, read_all_hint_);
+      exact_size(), pos, hinted_read_all_);
   if (exact_size() != std::nullopt) {
     return UnsignedMin(length, SaturatingSub(*exact_size(), pos));
   }
@@ -83,9 +83,9 @@ size_t WriteBufferSizer::BufferLength(Position pos, size_t min_length,
       UnsignedMax(pos - base_pos_, buffer_length_from_last_run_,
                   buffer_options_.min_buffer_size()),
       min_length, recommended_length, buffer_options_.max_buffer_size(),
-      size_hint(), pos, buffer_length_from_last_run_ == 0);
-  if (size_hint() != std::nullopt && pos <= *size_hint()) {
-    return UnsignedClamp(length, min_length, *size_hint() - pos);
+      hinted_size(), pos, buffer_length_from_last_run_ == 0);
+  if (hinted_size() != std::nullopt && pos <= *hinted_size()) {
+    return UnsignedClamp(length, min_length, *hinted_size() - pos);
   }
   return length;
 }

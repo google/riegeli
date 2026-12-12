@@ -53,7 +53,7 @@ absl::Status SerializedMessageBackwardWriter::WriteStringFailed(
 
 absl::Status SerializedMessageBackwardWriter::WriteString(int field_number,
                                                           AnyRef<Reader*> src) {
-  if (src.IsOwning()) src->SetReadAllHint(true);
+  if (src.IsOwning()) src->HintReadAll();
   const Position pos_after = writer().pos();
   if (absl::Status status = CopyAll(std::move(src), writer());
       ABSL_PREDICT_FALSE(!status.ok())) {

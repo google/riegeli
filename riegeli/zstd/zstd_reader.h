@@ -297,7 +297,7 @@ class ZstdReader : public ZstdReaderBase {
 
  protected:
   void Done() override;
-  void SetReadAllHintImpl(bool read_all_hint) override;
+  void HintReadAllImpl() override;
   void VerifyEndImpl() override;
 
  private:
@@ -439,9 +439,9 @@ void ZstdReader<Src>::Done() {
 }
 
 template <typename Src>
-void ZstdReader<Src>::SetReadAllHintImpl(bool read_all_hint) {
-  ZstdReaderBase::SetReadAllHintImpl(read_all_hint);
-  if (src_.IsOwning()) src_->SetReadAllHint(read_all_hint);
+void ZstdReader<Src>::HintReadAllImpl() {
+  ZstdReaderBase::HintReadAllImpl();
+  if (src_.IsOwning() && ABSL_PREDICT_TRUE(ok())) src_->HintReadAll();
 }
 
 template <typename Src>

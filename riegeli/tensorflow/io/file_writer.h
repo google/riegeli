@@ -20,7 +20,6 @@
 
 #include <limits>
 #include <memory>
-#include <optional>
 #include <string>
 #include <type_traits>
 #include <utility>
@@ -137,7 +136,7 @@ class FileWriterBase : public Writer {
 
   void Done() override;
   absl::Status AnnotateStatusImpl(absl::Status status) override;
-  void SetWriteSizeHintImpl(std::optional<Position> write_size_hint) override;
+  void HintWriteLengthImpl(Position hinted_length) override;
   bool PushSlow(size_t min_length, size_t recommended_length) override;
   using Writer::WriteSlow;
   bool WriteSlow(absl::string_view src) override;
