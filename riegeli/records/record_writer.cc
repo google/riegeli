@@ -564,10 +564,6 @@ class RecordWriterBase::ParallelWorker : public Worker {
 
   bool HasCapacityForRequest() const ABSL_EXCLUSIVE_LOCKS_REQUIRED(mutex_);
   bool IsFrontRequestReady() const ABSL_EXCLUSIVE_LOCKS_REQUIRED(mutex_);
-  // Processes ready requests from `chunk_writer_requests_` in order. Assumes
-  // the front request is ready and not a `DoneRequest`, and no other
-  // `DrainRequests()` task is running.
-  void DrainRequests();
   // Appends a ready non-`DoneRequest` to `chunk_writer_requests_` and schedules
   // `DrainRequests()` if the queue was empty.
   void EnqueueReadyRequest(ChunkWriterRequest&& request);
@@ -577,6 +573,10 @@ class RecordWriterBase::ParallelWorker : public Worker {
   void EnqueueChunkToEncode(Encode&& encode);
   void FinishEncodingChunk(WriteChunkRequest* request,
                            absl::StatusOr<Chunk>&& encoded_chunk);
+  // Processes ready requests from `chunk_writer_requests_` in order. Assumes
+  // the front request is ready and not a `DoneRequest`, and no other
+  // `DrainRequests()` task is running.
+  void DrainRequests();
   records_internal::FutureChunkBegin ChunkBegin() const;
 
   mutable absl::Mutex mutex_;
@@ -594,89 +594,6 @@ inline RecordWriterBase::ParallelWorker::ParallelWorker(
     : Worker(chunk_writer, std::move(options)),
       pos_before_chunks_(chunk_writer_->pos()) {
   Initialize(pos_before_chunks_);
-}
-
-inline void RecordWriterBase::ParallelWorker::DrainRequests() {
-  const auto visitor = absl::Overload{
-      [](DoneRequest&) {
-        // Handled below before releasing `mutex_`.
-        ABSL_UNREACHABLE();
-      },
-      [this](AnnotateStatusRequest& request) {
-        request.done.set_value(chunk_writer_->AnnotateStatus(request.status));
-      },
-      [this](WriteChunkRequest& request) {
-        ABSL_DCHECK(request.encoded_chunk != std::nullopt)
-            << "Failed invariant of RecordWriterBase::ParallelWorker: "
-               "WriteChunkRequest processed before encoding completed";
-        if (ABSL_PREDICT_FALSE(!ok())) return;
-        if (ABSL_PREDICT_FALSE(!request.encoded_chunk->ok())) {
-          // Annotate directly instead of calling `Fail()`, which would
-          // enqueue an `AnnotateStatusRequest` and deadlock `DrainRequests()`.
-          FailWithoutAnnotation(chunk_writer_->AnnotateStatus(
-              std::move(*request.encoded_chunk).status()));
-          return;
-        }
-        if (ABSL_PREDICT_FALSE(
-                !chunk_writer_->WriteChunk(**request.encoded_chunk))) {
-          FailWithoutAnnotation(chunk_writer_->status());
-        }
-      },
-      [this](WritePaddingRequest& request) {
-        if (ABSL_PREDICT_FALSE(!ok())) return;
-        if (ABSL_PREDICT_FALSE(!chunk_writer_->WritePadding(request.padding))) {
-          FailWithoutAnnotation(chunk_writer_->status());
-        }
-      },
-      [this](FlushRequest& request) {
-        if (ABSL_PREDICT_FALSE(!ok())) {
-          request.done.set_value(status());
-          return;
-        }
-        if (ABSL_PREDICT_FALSE(!chunk_writer_->Flush(request.flush_type))) {
-          FailWithoutAnnotation(chunk_writer_->status());
-          request.done.set_value(status());
-          return;
-        }
-        request.done.set_value(absl::OkStatus());
-      },
-  };
-
-  ChunkWriterRequest* queued_request;
-  {
-    absl::MutexLock lock(mutex_);
-    ABSL_DCHECK(IsFrontRequestReady())
-        << "Failed precondition of "
-           "RecordWriterBase::ParallelWorker::DrainRequests(): "
-           "front request not ready";
-    ABSL_DCHECK(
-        !std::holds_alternative<DoneRequest>(chunk_writer_requests_.front()))
-        << "Failed precondition of "
-           "RecordWriterBase::ParallelWorker::DrainRequests(): "
-           "DoneRequest cannot be the initial front request";
-    queued_request = &chunk_writer_requests_.front();
-  }
-  std::optional<std::promise<void>> done;
-  for (;;) {
-    std::visit(visitor, *queued_request);
-    absl::MutexLock lock(mutex_);
-    chunk_writer_requests_.pop_front();
-    pos_before_chunks_ = chunk_writer_->pos();
-    if (!IsFrontRequestReady()) return;
-    if (DoneRequest* const done_request =
-            std::get_if<DoneRequest>(&chunk_writer_requests_.front())) {
-      // Pop `DoneRequest` and release `mutex_` before notifying `done`,
-      // because `Done()` may destroy `*this` as soon as `done` is satisfied.
-      done.emplace(std::move(done_request->done));
-      chunk_writer_requests_.pop_front();
-      ABSL_DCHECK(chunk_writer_requests_.empty())
-          << "Failed invariant of RecordWriterBase::ParallelWorker: "
-             "requests queued after DoneRequest";
-      break;
-    }
-    queued_request = &chunk_writer_requests_.front();
-  }
-  done->set_value();
 }
 
 RecordWriterBase::ParallelWorker::~ParallelWorker() { Done(); }
@@ -764,6 +681,89 @@ inline void RecordWriterBase::ParallelWorker::FinishEncodingChunk(
   // Run `DrainRequests()` inline on this worker thread to avoid an extra
   // thread-pool hop.
   if (run_writer) DrainRequests();
+}
+
+inline void RecordWriterBase::ParallelWorker::DrainRequests() {
+  const auto visitor = absl::Overload{
+      [](DoneRequest&) {
+        // Handled below before releasing `mutex_`.
+        ABSL_UNREACHABLE();
+      },
+      [this](AnnotateStatusRequest& request) {
+        request.done.set_value(chunk_writer_->AnnotateStatus(request.status));
+      },
+      [this](WriteChunkRequest& request) {
+        ABSL_DCHECK(request.encoded_chunk != std::nullopt)
+            << "Failed invariant of RecordWriterBase::ParallelWorker: "
+               "WriteChunkRequest processed before encoding completed";
+        if (ABSL_PREDICT_FALSE(!ok())) return;
+        if (ABSL_PREDICT_FALSE(!request.encoded_chunk->ok())) {
+          // Annotate directly instead of calling `Fail()`, which would
+          // enqueue an `AnnotateStatusRequest` and deadlock `DrainRequests()`.
+          FailWithoutAnnotation(chunk_writer_->AnnotateStatus(
+              std::move(*request.encoded_chunk).status()));
+          return;
+        }
+        if (ABSL_PREDICT_FALSE(
+                !chunk_writer_->WriteChunk(**request.encoded_chunk))) {
+          FailWithoutAnnotation(chunk_writer_->status());
+        }
+      },
+      [this](WritePaddingRequest& request) {
+        if (ABSL_PREDICT_FALSE(!ok())) return;
+        if (ABSL_PREDICT_FALSE(!chunk_writer_->WritePadding(request.padding))) {
+          FailWithoutAnnotation(chunk_writer_->status());
+        }
+      },
+      [this](FlushRequest& request) {
+        if (ABSL_PREDICT_FALSE(!ok())) {
+          request.done.set_value(status());
+          return;
+        }
+        if (ABSL_PREDICT_FALSE(!chunk_writer_->Flush(request.flush_type))) {
+          FailWithoutAnnotation(chunk_writer_->status());
+          request.done.set_value(status());
+          return;
+        }
+        request.done.set_value(absl::OkStatus());
+      },
+  };
+
+  ChunkWriterRequest* queued_request;
+  {
+    absl::MutexLock lock(mutex_);
+    ABSL_DCHECK(IsFrontRequestReady())
+        << "Failed precondition of "
+           "RecordWriterBase::ParallelWorker::DrainRequests(): "
+           "front request not ready";
+    ABSL_DCHECK(
+        !std::holds_alternative<DoneRequest>(chunk_writer_requests_.front()))
+        << "Failed precondition of "
+           "RecordWriterBase::ParallelWorker::DrainRequests(): "
+           "DoneRequest cannot be the initial front request";
+    queued_request = &chunk_writer_requests_.front();
+  }
+  std::optional<std::promise<void>> done;
+  for (;;) {
+    std::visit(visitor, *queued_request);
+    absl::MutexLock lock(mutex_);
+    chunk_writer_requests_.pop_front();
+    pos_before_chunks_ = chunk_writer_->pos();
+    if (!IsFrontRequestReady()) return;
+    if (DoneRequest* const done_request =
+            std::get_if<DoneRequest>(&chunk_writer_requests_.front())) {
+      // Pop `DoneRequest` and release `mutex_` before notifying `done`,
+      // because `Done()` may destroy `*this` as soon as `done` is satisfied.
+      done.emplace(std::move(done_request->done));
+      chunk_writer_requests_.pop_front();
+      ABSL_DCHECK(chunk_writer_requests_.empty())
+          << "Failed invariant of RecordWriterBase::ParallelWorker: "
+             "requests queued after DoneRequest";
+      break;
+    }
+    queued_request = &chunk_writer_requests_.front();
+  }
+  done->set_value();
 }
 
 bool RecordWriterBase::ParallelWorker::WriteSignature() {
