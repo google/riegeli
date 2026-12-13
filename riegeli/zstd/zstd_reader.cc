@@ -48,6 +48,31 @@
 
 namespace riegeli {
 
+namespace {
+
+inline bool GetFrameHeader(Reader& src, ZSTD_frameHeader& header) {
+  if (ABSL_PREDICT_FALSE(!src.Pull(ZSTD_FRAMEHEADERSIZE_PREFIX(ZSTD_f_zstd1),
+                                   ZSTD_FRAMEHEADERSIZE_MAX))) {
+    return false;
+  }
+  for (;;) {
+    const size_t result =
+        ZSTD_getFrameHeader(&header, src.cursor(), src.available());
+    if (ABSL_PREDICT_TRUE(result == 0)) return true;
+    if (ABSL_PREDICT_FALSE(ZSTD_isError(result))) return false;
+    if (ABSL_PREDICT_FALSE(!src.Pull(result))) return false;
+  }
+}
+
+inline std::optional<Position> UncompressedSizeFromHeader(
+    const ZSTD_frameHeader& header) {
+  if (header.frameType == ZSTD_skippableFrame) return 0;
+  if (header.frameContentSize == ZSTD_CONTENTSIZE_UNKNOWN) return std::nullopt;
+  return IntCast<Position>(header.frameContentSize);
+}
+
+}  // namespace
+
 static_assert(ZstdReaderBase::Options::kMinWindowLog == ZSTD_WINDOWLOG_MIN);
 static_assert(ZstdReaderBase::Options::kMaxWindowLog == ZSTD_WINDOWLOG_MAX);
 
@@ -119,10 +144,37 @@ inline void ZstdReaderBase::InitializeDecompressor(Reader& src) {
       return;
     }
   }
+  check_window_size_ = true;
   if (!concatenate_ && exact_size() == std::nullopt) {
-    set_exact_size(ZstdUncompressedSize(src));
+    ZSTD_frameHeader header;
+    if (ABSL_PREDICT_TRUE(GetFrameHeader(src, header))) {
+      set_exact_size(UncompressedSizeFromHeader(header));
+      if (ABSL_PREDICT_TRUE(header.windowSize <=
+                            (uint64_t{1} << max_window_log_))) {
+        check_window_size_ = false;
+      }
+    }
   }
   just_initialized_ = true;
+}
+
+inline bool ZstdReaderBase::CheckWindowSize(Reader& src) {
+  ZSTD_frameHeader header;
+  if (ABSL_PREDICT_TRUE(GetFrameHeader(src, header))) {
+    if (ABSL_PREDICT_FALSE(header.windowSize >
+                           (uint64_t{1} << max_window_log_))) {
+      return Fail(absl::InvalidArgumentError(absl::StrCat(
+          "Zstd: Frame requires too much memory for decoding (window size ",
+          header.windowSize, " > ", uint64_t{1} << max_window_log_, ")")));
+    }
+    check_window_size_ = false;
+  }
+  // If `GetFrameHeader()` returns `false` (EOF, truncated/split header, or
+  // invalid header), let `ZSTD_decompressStream()` report the error or wait
+  // for more data. If it consumes partial header bytes, it cannot take its
+  // single-pass shortcut and enforces `ZSTD_d_windowLogMax`; otherwise
+  // `check_window_size_` stays `true` for the next attempt.
+  return true;
 }
 
 void ZstdReaderBase::Done() {
@@ -191,12 +243,18 @@ bool ZstdReaderBase::ReadInternal(size_t min_length, size_t max_length,
   max_length = UnsignedMin(max_length, kMaxPosition - limit_pos());
   ZSTD_outBuffer output = {dest, max_length, 0};
   for (;;) {
+    if (ABSL_PREDICT_FALSE(check_window_size_) &&
+        ABSL_PREDICT_FALSE(!CheckWindowSize(src))) {
+      move_limit_pos(output.pos);
+      return output.pos >= min_length;
+    }
     ZSTD_inBuffer input = {src.cursor(), src.available(), 0};
     const size_t result =
         ZSTD_decompressStream(decompressor_.get(), &output, &input);
     src.set_cursor(static_cast<const char*>(input.src) + input.pos);
     if (ABSL_PREDICT_FALSE(result == 0)) {
       if (concatenate_) {
+        check_window_size_ = true;
         if (output.pos >= min_length) {
           move_limit_pos(output.pos);
           return true;
@@ -209,6 +267,7 @@ bool ZstdReaderBase::ReadInternal(size_t min_length, size_t max_length,
       set_exact_size(limit_pos());
       return output.pos >= min_length;
     }
+    if (input.pos > 0) check_window_size_ = false;
     if (ABSL_PREDICT_FALSE(ZSTD_isError(result))) {
       Fail(absl::InvalidArgumentError(absl::StrCat(
           "ZSTD_decompressStream() failed: ", ZSTD_getErrorName(result))));
@@ -327,24 +386,6 @@ std::unique_ptr<Reader> ZstdReaderBase::NewReaderImpl(Position initial_pos) {
   return reader;
 }
 
-namespace {
-
-inline bool GetFrameHeader(Reader& src, ZSTD_frameHeader& header) {
-  if (ABSL_PREDICT_FALSE(!src.Pull(ZSTD_FRAMEHEADERSIZE_PREFIX(ZSTD_f_zstd1),
-                                   ZSTD_FRAMEHEADERSIZE_MAX))) {
-    return false;
-  }
-  for (;;) {
-    const size_t result =
-        ZSTD_getFrameHeader(&header, src.cursor(), src.available());
-    if (ABSL_PREDICT_TRUE(result == 0)) return true;
-    if (ABSL_PREDICT_FALSE(ZSTD_isError(result))) return false;
-    if (ABSL_PREDICT_FALSE(!src.Pull(result))) return false;
-  }
-}
-
-}  // namespace
-
 bool RecognizeZstd(Reader& src) {
   ZSTD_frameHeader header;
   return GetFrameHeader(src, header);
@@ -353,9 +394,7 @@ bool RecognizeZstd(Reader& src) {
 std::optional<Position> ZstdUncompressedSize(Reader& src) {
   ZSTD_frameHeader header;
   if (ABSL_PREDICT_FALSE(!GetFrameHeader(src, header))) return std::nullopt;
-  if (header.frameType == ZSTD_skippableFrame) return 0;
-  if (header.frameContentSize == ZSTD_CONTENTSIZE_UNKNOWN) return std::nullopt;
-  return IntCast<Position>(header.frameContentSize);
+  return UncompressedSizeFromHeader(header);
 }
 
 std::optional<uint32_t> ZstdDictId(Reader& src) {

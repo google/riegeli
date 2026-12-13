@@ -88,9 +88,9 @@ class ZstdReaderBase : public BufferedReader {
 
     // Maximum acceptable logarithm of the LZ77 sliding window size.
     //
-    // Bounds memory usage of streaming decompression. Single-pass decompression
-    // does not allocate a separate window buffer and might not reject frames
-    // exceeding this limit.
+    // Bounds memory usage of decompression. Frames declaring a window size
+    // larger than `uint64_t{1} << max_window_log` are rejected regardless of
+    // input chunking or whether streaming or single-pass decompression is used.
     //
     // `max_window_log` must be between `kMinWindowLog` (10) and `kMaxWindowLog`
     // (30 in 32-bit build, 31 in 64-bit build). Default: `kMaxWindowLog`.
@@ -232,6 +232,7 @@ class ZstdReaderBase : public BufferedReader {
   static constexpr Position kMaxPosition = std::numeric_limits<Position>::max();
 
   void InitializeDecompressor(Reader& src);
+  bool CheckWindowSize(Reader& src);
 
   // If `true`, supports decompressing as much as possible from a truncated
   // source, then retrying when the source has grown.
@@ -245,6 +246,9 @@ class ZstdReaderBase : public BufferedReader {
   bool truncated_ = false;
   // If `true`, calling `ZSTD_DCtx_setParameter()` is valid.
   bool just_initialized_ = false;
+  // If `true`, the next frame's window size has not yet been checked against
+  // `max_window_log_`.
+  bool check_window_size_ = false;
   ZstdDictionary dictionary_;
   RecyclingPoolOptions recycling_pool_options_;
   // If `ok()` but `decompressor_ == nullptr` then all data have been
@@ -354,6 +358,7 @@ inline ZstdReaderBase::ZstdReaderBase(ZstdReaderBase&& that) noexcept
       initial_compressed_pos_(that.initial_compressed_pos_),
       truncated_(that.truncated_),
       just_initialized_(that.just_initialized_),
+      check_window_size_(that.check_window_size_),
       dictionary_(std::move(that.dictionary_)),
       recycling_pool_options_(that.recycling_pool_options_),
       decompressor_(std::move(that.decompressor_)) {}
@@ -367,6 +372,7 @@ inline ZstdReaderBase& ZstdReaderBase::operator=(
   initial_compressed_pos_ = that.initial_compressed_pos_;
   truncated_ = that.truncated_;
   just_initialized_ = that.just_initialized_;
+  check_window_size_ = that.check_window_size_;
   dictionary_ = std::move(that.dictionary_);
   recycling_pool_options_ = that.recycling_pool_options_;
   decompressor_ = std::move(that.decompressor_);
@@ -381,6 +387,7 @@ inline void ZstdReaderBase::Reset(Closed) {
   initial_compressed_pos_ = 0;
   truncated_ = false;
   just_initialized_ = false;
+  check_window_size_ = false;
   recycling_pool_options_ = RecyclingPoolOptions();
   decompressor_.reset();
   dictionary_ = ZstdDictionary();
@@ -397,6 +404,7 @@ inline void ZstdReaderBase::Reset(BufferOptions buffer_options,
   initial_compressed_pos_ = 0;
   truncated_ = false;
   just_initialized_ = false;
+  check_window_size_ = false;
   recycling_pool_options_ = recycling_pool_options;
   decompressor_.reset();
   dictionary_ = std::move(dictionary);
