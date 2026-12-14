@@ -194,7 +194,8 @@ bool SplittingWriterBase::PushBehindScratch(size_t recommended_length) {
       shard = ShardWriter();
     }
   }
-  const bool push_ok = shard->Push(1, recommended_length);
+  const bool push_ok = shard->Push(
+      1, UnsignedMin(recommended_length, shard_pos_limit_ - start_pos()));
   MakeBuffer(*shard);
   return push_ok;
 }

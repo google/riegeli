@@ -135,7 +135,8 @@ bool LimitingBackwardWriterBase::PushSlow(size_t min_length,
   if (ABSL_PREDICT_FALSE(!ok())) return false;
   BackwardWriter& dest = *DestWriter();
   if (ABSL_PREDICT_FALSE(!SyncBuffer(dest))) return false;
-  const bool push_ok = dest.Push(min_length, recommended_length);
+  const bool push_ok =
+      dest.Push(min_length, UnsignedMin(recommended_length, max_length()));
   MakeBuffer(dest);
   return push_ok;
 }

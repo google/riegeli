@@ -136,8 +136,9 @@ bool LimitingReaderBase::PullSlow(size_t min_length,
   if (ABSL_PREDICT_FALSE(!ok())) return false;
   Reader& src = *SrcReader();
   SyncBuffer(src);
-  const size_t min_length_to_pull = UnsignedMin(min_length, max_pos_ - pos());
-  const bool pull_ok = src.Pull(min_length_to_pull, recommended_length);
+  const size_t min_length_to_pull = UnsignedMin(min_length, max_length());
+  const bool pull_ok = src.Pull(min_length_to_pull,
+                                UnsignedMin(recommended_length, max_length()));
   MakeBuffer(src);
   if (ABSL_PREDICT_FALSE(!pull_ok)) return CheckEnough();
   return min_length_to_pull == min_length;
