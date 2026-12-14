@@ -496,7 +496,7 @@ inline DesiredDigestType DigestFromImpl(std::tuple<Srcs...> srcs,
       std::forward<Digester>(digester));
   if constexpr (HasStringifiedSize<Srcs...>::value) {
     if (digester_dep.IsOwning()) {
-      digester_dep.get().HintWriteLength(std::apply(
+      digester_dep.get().PledgeWriteLength(std::apply(
           [](const Srcs&... srcs) { return riegeli::StringifiedSize(srcs...); },
           srcs));
     }
@@ -520,7 +520,7 @@ inline DesiredDigestType DigestFromImpl(std::tuple<Srcs...> srcs,
   DigestingWriter<TargetRefT<Digester>, NullWriter> writer(
       std::forward<Digester>(digester));
   if constexpr (HasStringifiedSize<Srcs...>::value) {
-    writer.HintWriteLength(std::apply(
+    writer.PledgeWriteLength(std::apply(
         [](const Srcs&... srcs) { return riegeli::StringifiedSize(srcs...); },
         srcs));
   }

@@ -70,7 +70,6 @@ inline void Compressor::Initialize() {
           ZstdWriterBase::Options()
               .set_compression_level(compressor_options_.compression_level())
               .set_window_log(compressor_options_.zstd_window_log())
-              .set_pledged_size(tuning_options_.pledged_size())
               .set_recycling_pool_options(
                   tuning_options_.recycling_pool_options()));
       return;
@@ -85,12 +84,10 @@ inline void Compressor::Initialize() {
 }
 
 inline void Compressor::HintWriteLength() {
-  if (const std::optional<Position> size_hint =
-          tuning_options_.pledged_size() != std::nullopt
-              ? tuning_options_.pledged_size()
-              : tuning_options_.size_hint();
-      size_hint != std::nullopt) {
-    writer_->HintWriteLength(*size_hint);
+  if (tuning_options_.pledged_size() != std::nullopt) {
+    writer_->PledgeWriteLength(*tuning_options_.pledged_size());
+  } else if (tuning_options_.size_hint() != std::nullopt) {
+    writer_->HintWriteLength(*tuning_options_.size_hint());
   }
 }
 

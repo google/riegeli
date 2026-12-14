@@ -245,10 +245,10 @@ inline absl::Status SnappyDecompress(Src&& src, Dest&& dest) {
   DependencyRef<Writer*, Dest> dest_dep(std::forward<Dest>(dest));
   if (src_dep.IsOwning()) src_dep->HintReadAll();
   if (dest_dep.IsOwning()) {
-    const std::optional<size_t> uncompressed_size =
-        SnappyUncompressedSize(*src_dep);
-    if (uncompressed_size != std::nullopt) {
-      dest_dep->HintWriteLength(*uncompressed_size);
+    if (const std::optional<size_t> uncompressed_size =
+            SnappyUncompressedSize(*src_dep);
+        uncompressed_size != std::nullopt) {
+      dest_dep->PledgeWriteLength(*uncompressed_size);
     }
   }
   absl::Status status =

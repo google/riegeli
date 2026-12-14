@@ -163,7 +163,7 @@ namespace serialize_message_internal {
 
 absl::Status SerializeMessageImpl(const google::protobuf::MessageLite& src,
                                   Writer& dest, SerializeMessageOptions options,
-                                  bool hint_write_length) {
+                                  bool pledge_write_length) {
   ABSL_DCHECK(options.partial() || src.IsInitialized())
       << "Failed to serialize message of type " << src.GetTypeName()
       << " because it is missing required fields: "
@@ -173,14 +173,14 @@ absl::Status SerializeMessageImpl(const google::protobuf::MessageLite& src,
                          uint32_t{std::numeric_limits<int32_t>::max()})) {
     return FailSizeOverflow(src, dest, size);
   }
-  if (hint_write_length) dest.HintWriteLength(size);
+  if (pledge_write_length) dest.PledgeWriteLength(size);
   return SerializeMessageHavingSize(src, dest, options.deterministic(), size);
 }
 
 absl::Status SerializeMessageImpl(const google::protobuf::MessageLite& src,
                                   BackwardWriter& dest,
                                   SerializeMessageOptions options,
-                                  bool hint_write_length) {
+                                  bool pledge_write_length) {
   ABSL_DCHECK(options.partial() || src.IsInitialized())
       << "Failed to serialize message of type " << src.GetTypeName()
       << " because it is missing required fields: "
@@ -190,7 +190,7 @@ absl::Status SerializeMessageImpl(const google::protobuf::MessageLite& src,
                          uint32_t{std::numeric_limits<int32_t>::max()})) {
     return FailSizeOverflow(src, dest, size);
   }
-  if (hint_write_length) dest.HintWriteLength(size);
+  if (pledge_write_length) dest.PledgeWriteLength(size);
   return SerializeMessageHavingSize(src, dest, options.deterministic(), size);
 }
 

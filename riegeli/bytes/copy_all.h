@@ -88,9 +88,9 @@ absl::Status CopyAll(Src&& src, Dest&& dest,
 namespace copy_all_internal {
 
 absl::Status CopyAllImpl(Reader& src, Writer& dest, Position max_length,
-                         Position* length_read, bool hint_write_length);
+                         Position* length_read, bool pledge_write_length);
 absl::Status CopyAllImpl(Reader& src, BackwardWriter& dest, size_t max_length,
-                         bool hint_write_length);
+                         bool pledge_write_length);
 
 }  // namespace copy_all_internal
 

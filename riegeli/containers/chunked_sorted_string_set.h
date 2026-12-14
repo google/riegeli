@@ -840,7 +840,7 @@ template <
     std::enable_if_t<TargetRefSupportsDependency<Writer*, Dest>::value, int>>
 inline absl::Status ChunkedSortedStringSet::Encode(Dest&& dest) const {
   DependencyRef<Writer*, Dest> dest_dep(std::forward<Dest>(dest));
-  if (dest_dep.IsOwning()) dest_dep->HintWriteLength(EncodedSize());
+  if (dest_dep.IsOwning()) dest_dep->PledgeWriteLength(EncodedSize());
   absl::Status status = EncodeImpl(*dest_dep);
   if (dest_dep.IsOwning()) {
     if (ABSL_PREDICT_FALSE(!dest_dep->Close())) {

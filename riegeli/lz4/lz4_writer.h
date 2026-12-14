@@ -165,6 +165,10 @@ class Lz4WriterBase : public BufferedWriter {
     }
     bool store_block_checksum() const { return store_block_checksum_; }
 
+    // Deprecated: use `Writer::PledgeWriteLength()` instead, or omit when
+    // using `riegeli::Write()`, `riegeli::CopyAll()`, or
+    // `riegeli::SerializeMessage()`.
+    //
     // Exact uncompressed size, or `std::nullopt` if unknown. This may improve
     // compression density and performance, and causes the size to be stored in
     // the compressed stream header.
@@ -172,14 +176,21 @@ class Lz4WriterBase : public BufferedWriter {
     // If the pledged size turns out to not match reality, compression fails.
     //
     // Default: `std::nullopt`.
+    ABSL_DEPRECATED(
+        "Use Writer::PledgeWriteLength() instead, or omit when using "
+        "riegeli::Write(), riegeli::CopyAll(), or riegeli::SerializeMessage().")
     Options& set_pledged_size(std::optional<Position> pledged_size) &
         ABSL_ATTRIBUTE_LIFETIME_BOUND {
       pledged_size_ = pledged_size;
       return *this;
     }
+    ABSL_DEPRECATED(
+        "Use Writer::PledgeWriteLength() instead, or omit when using "
+        "riegeli::Write(), riegeli::CopyAll(), or riegeli::SerializeMessage().")
     Options&& set_pledged_size(std::optional<Position> pledged_size) &&
         ABSL_ATTRIBUTE_LIFETIME_BOUND {
-      return std::move(set_pledged_size(pledged_size));
+      pledged_size_ = pledged_size;
+      return std::move(*this);
     }
     std::optional<Position> pledged_size() const { return pledged_size_; }
 
