@@ -26,7 +26,6 @@
 #include "absl/log/absl_check.h"
 #include "absl/status/status.h"
 #include "absl/strings/string_view.h"
-#include "riegeli/base/arithmetic.h"
 #include "riegeli/base/dependency.h"
 #include "riegeli/base/initializer.h"
 #include "riegeli/base/object.h"
@@ -218,11 +217,12 @@ class ZstdWriterBase : public BufferedWriter {
     //
     // If `true`, `ZstdWriter` tries to compress all data in one step:
     //
-    //  * Flattens uncompressed data if `pledged_size()` is not `std::nullopt`.
+    //  * Flattens uncompressed data if `Writer::PledgeWriteLength()` was
+    //    called before writing.
     //
     //  * Asks the destination for a flat buffer with the maximum possible
     //    compressed size, as long as the uncompressed size is known before
-    //    compression begins, e.g. if `pledged_size()` is not `std::nullopt`.
+    //    compression begins, e.g. via `Writer::PledgeWriteLength()`.
     //
     // This makes compression slightly faster, but increases memory usage.
     //
@@ -237,18 +237,6 @@ class ZstdWriterBase : public BufferedWriter {
       return std::move(set_reserve_max_size(reserve_max_size));
     }
     bool reserve_max_size() const { return reserve_max_size_; }
-
-    // Returns effective `BufferOptions` as overridden by other options:
-    // If `reserve_max_size()` is `true` and `pledged_size()` is not
-    // `std::nullopt`, then `pledged_size()` overrides `buffer_size()`.
-    BufferOptions effective_buffer_options() const {
-      BufferOptions options = buffer_options();
-      if (reserve_max_size() && pledged_size() != std::nullopt) {
-        options.set_buffer_size(
-            UnsignedMax(SaturatingIntCast<size_t>(*pledged_size()), size_t{1}));
-      }
-      return options;
-    }
 
     // Options for a global `RecyclingPool` of compression contexts.
     //
@@ -292,9 +280,7 @@ class ZstdWriterBase : public BufferedWriter {
   explicit ZstdWriterBase(Closed) noexcept : BufferedWriter(kClosed) {}
 
   explicit ZstdWriterBase(BufferOptions buffer_options,
-                          ZstdDictionary dictionary,
-                          std::optional<Position> pledged_size,
-                          bool reserve_max_size,
+                          ZstdDictionary dictionary, bool reserve_max_size,
                           RecyclingPoolOptions recycling_pool_options);
 
   ZstdWriterBase(ZstdWriterBase&& that) noexcept;
@@ -302,16 +288,18 @@ class ZstdWriterBase : public BufferedWriter {
 
   void Reset(Closed);
   void Reset(BufferOptions buffer_options, ZstdDictionary dictionary,
-             std::optional<Position> pledged_size, bool reserve_max_size,
+             bool reserve_max_size,
              RecyclingPoolOptions recycling_pool_options);
   void Initialize(Writer* dest, int compression_level, int window_log_or_0,
-                  int target_cblock_size_or_0, bool store_checksum);
+                  int target_cblock_size_or_0, bool store_checksum,
+                  std::optional<Position> pledged_size);
   ABSL_ATTRIBUTE_COLD absl::Status AnnotateOverDest(absl::Status status);
 
   void DoneBehindBuffer(absl::string_view src) override;
   void Done() override;
   ABSL_ATTRIBUTE_COLD absl::Status AnnotateStatusImpl(
       absl::Status status) override;
+  void PledgeWriteLengthImpl(Position pledged_length) override;
   void HintWriteLengthImpl(Position hinted_length) override;
   bool WriteInternal(absl::string_view src) override;
   bool FlushBehindBuffer(absl::string_view src, FlushType flush_type) override;
@@ -343,10 +331,13 @@ class ZstdWriterBase : public BufferedWriter {
   ZstdDictionary::ZSTD_CDictHandle compression_dictionary_;
   std::optional<Position> pledged_size_;
   bool reserve_max_size_ = false;
+  // If `true`, compression has not started yet, so calling
+  // `ZSTD_CCtx_setParameter()` or `ZSTD_CCtx_setPledgedSrcSize()` is valid.
+  bool just_initialized_ = false;
   Position initial_compressed_pos_ = 0;
   RecyclingPoolOptions recycling_pool_options_;
   // If `ok()` but `compressor_ == nullptr` then `*pledged_size_` has been
-  // reached. In this case `ZSTD_compressStream()` must not be called again.
+  // reached. In this case `ZSTD_compressStream2()` must not be called again.
   ZSTD_CCtxPool::Handle compressor_;
 
   AssociatedReader<ZstdReader<Reader*>> associated_reader_;
@@ -414,11 +405,9 @@ explicit ZstdWriter(Dest&& dest,
 
 inline ZstdWriterBase::ZstdWriterBase(
     BufferOptions buffer_options, ZstdDictionary dictionary,
-    std::optional<Position> pledged_size, bool reserve_max_size,
-    RecyclingPoolOptions recycling_pool_options)
+    bool reserve_max_size, RecyclingPoolOptions recycling_pool_options)
     : BufferedWriter(buffer_options),
       dictionary_(std::move(dictionary)),
-      pledged_size_(pledged_size),
       reserve_max_size_(reserve_max_size),
       recycling_pool_options_(recycling_pool_options) {}
 
@@ -428,6 +417,7 @@ inline ZstdWriterBase::ZstdWriterBase(ZstdWriterBase&& that) noexcept
       compression_dictionary_(std::move(that.compression_dictionary_)),
       pledged_size_(that.pledged_size_),
       reserve_max_size_(that.reserve_max_size_),
+      just_initialized_(that.just_initialized_),
       initial_compressed_pos_(that.initial_compressed_pos_),
       recycling_pool_options_(that.recycling_pool_options_),
       compressor_(std::move(that.compressor_)),
@@ -440,6 +430,7 @@ inline ZstdWriterBase& ZstdWriterBase::operator=(
   compression_dictionary_ = std::move(that.compression_dictionary_);
   pledged_size_ = that.pledged_size_;
   reserve_max_size_ = that.reserve_max_size_;
+  just_initialized_ = that.just_initialized_;
   initial_compressed_pos_ = that.initial_compressed_pos_;
   recycling_pool_options_ = that.recycling_pool_options_;
   compressor_ = std::move(that.compressor_);
@@ -452,6 +443,7 @@ inline void ZstdWriterBase::Reset(Closed) {
   dictionary_ = ZstdDictionary();
   pledged_size_ = std::nullopt;
   reserve_max_size_ = false;
+  just_initialized_ = false;
   initial_compressed_pos_ = 0;
   recycling_pool_options_ = RecyclingPoolOptions();
   compressor_.reset();
@@ -462,13 +454,13 @@ inline void ZstdWriterBase::Reset(Closed) {
 
 inline void ZstdWriterBase::Reset(BufferOptions buffer_options,
                                   ZstdDictionary dictionary,
-                                  std::optional<Position> pledged_size,
                                   bool reserve_max_size,
                                   RecyclingPoolOptions recycling_pool_options) {
   BufferedWriter::Reset(buffer_options);
   dictionary_ = std::move(dictionary);
-  pledged_size_ = pledged_size;
+  pledged_size_ = std::nullopt;
   reserve_max_size_ = reserve_max_size;
+  just_initialized_ = false;
   initial_compressed_pos_ = 0;
   recycling_pool_options_ = recycling_pool_options;
   compressor_.reset();
@@ -479,15 +471,14 @@ inline void ZstdWriterBase::Reset(BufferOptions buffer_options,
 
 template <typename Dest>
 inline ZstdWriter<Dest>::ZstdWriter(Initializer<Dest> dest, Options options)
-    : ZstdWriterBase(options.effective_buffer_options(),
-                     std::move(options.dictionary()), options.pledged_size(),
+    : ZstdWriterBase(options.buffer_options(), std::move(options.dictionary()),
                      options.reserve_max_size(),
                      options.recycling_pool_options()),
       dest_(std::move(dest)) {
   Initialize(dest_.get(), options.compression_level(),
              options.window_log().value_or(0),
-             options.target_cblock_size().value_or(0),
-             options.store_checksum());
+             options.target_cblock_size().value_or(0), options.store_checksum(),
+             options.pledged_size());
 }
 
 template <typename Dest>
@@ -498,15 +489,14 @@ inline void ZstdWriter<Dest>::Reset(Closed) {
 
 template <typename Dest>
 inline void ZstdWriter<Dest>::Reset(Initializer<Dest> dest, Options options) {
-  ZstdWriterBase::Reset(options.effective_buffer_options(),
-                        std::move(options.dictionary()), options.pledged_size(),
-                        options.reserve_max_size(),
-                        options.recycling_pool_options());
+  ZstdWriterBase::Reset(
+      options.buffer_options(), std::move(options.dictionary()),
+      options.reserve_max_size(), options.recycling_pool_options());
   dest_.Reset(std::move(dest));
   Initialize(dest_.get(), options.compression_level(),
              options.window_log().value_or(0),
-             options.target_cblock_size().value_or(0),
-             options.store_checksum());
+             options.target_cblock_size().value_or(0), options.store_checksum(),
+             options.pledged_size());
 }
 
 template <typename Dest>

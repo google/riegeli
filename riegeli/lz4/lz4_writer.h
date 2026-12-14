@@ -27,7 +27,6 @@
 #include "absl/status/status.h"
 #include "absl/strings/string_view.h"
 #include "lz4frame.h"
-#include "riegeli/base/arithmetic.h"
 #include "riegeli/base/dependency.h"
 #include "riegeli/base/initializer.h"
 #include "riegeli/base/object.h"
@@ -189,7 +188,8 @@ class Lz4WriterBase : public BufferedWriter {
     //
     // If `true`, `Lz4Writer` tries to compress all data in one step:
     //
-    //  * Flattens uncompressed data if `pledged_size()` is not `std::nullopt`.
+    //  * Flattens uncompressed data if `Writer::PledgeWriteLength()` was
+    //    called before writing.
     //
     //  * Asks the destination for a flat buffer with the maximum possible
     //    compressed size for each flat piece of uncompressed data.
@@ -207,18 +207,6 @@ class Lz4WriterBase : public BufferedWriter {
       return std::move(set_reserve_max_size(reserve_max_size));
     }
     bool reserve_max_size() const { return reserve_max_size_; }
-
-    // Returns effective `BufferOptions` as overridden by other options:
-    // If `reserve_max_size()` is `true` and `pledged_size()` is not
-    // `std::nullopt`, then `pledged_size()` overrides `buffer_size()`.
-    BufferOptions effective_buffer_options() const {
-      BufferOptions options = buffer_options();
-      if (reserve_max_size() && pledged_size() != std::nullopt) {
-        options.set_buffer_size(
-            UnsignedMax(SaturatingIntCast<size_t>(*pledged_size()), size_t{1}));
-      }
-      return options;
-    }
 
     // Options for a global `RecyclingPool` of compression contexts.
     //
@@ -262,7 +250,6 @@ class Lz4WriterBase : public BufferedWriter {
   explicit Lz4WriterBase(Closed) noexcept : BufferedWriter(kClosed) {}
 
   explicit Lz4WriterBase(BufferOptions buffer_options, Lz4Dictionary dictionary,
-                         std::optional<Position> pledged_size,
                          bool reserve_max_size,
                          RecyclingPoolOptions recycling_pool_options);
 
@@ -271,15 +258,18 @@ class Lz4WriterBase : public BufferedWriter {
 
   void Reset(Closed);
   void Reset(BufferOptions buffer_options, Lz4Dictionary dictionary,
-             std::optional<Position> pledged_size, bool reserve_max_size,
+             bool reserve_max_size,
              RecyclingPoolOptions recycling_pool_options);
   void Initialize(Writer* dest, int compression_level, int window_log,
-                  bool store_content_checksum, bool store_block_checksum);
+                  bool store_content_checksum, bool store_block_checksum,
+                  std::optional<Position> pledged_size);
   ABSL_ATTRIBUTE_COLD absl::Status AnnotateOverDest(absl::Status status);
 
   void Done() override;
   ABSL_ATTRIBUTE_COLD absl::Status AnnotateStatusImpl(
       absl::Status status) override;
+  void PledgeWriteLengthImpl(Position pledged_length) override;
+  void HintWriteLengthImpl(Position hinted_length) override;
   bool WriteInternal(absl::string_view src) override;
   bool FlushImpl(FlushType flush_type) override;
   Reader* ReadModeBehindBuffer(Position initial_pos) override;
@@ -296,11 +286,15 @@ class Lz4WriterBase : public BufferedWriter {
 
   static constexpr Position kMaxPosition = std::numeric_limits<Position>::max();
 
+  bool BeginCompression(Writer& dest);
   bool DoneCompression(Writer& dest);
 
   Lz4Dictionary dictionary_;
+  const LZ4F_CDict* compression_dictionary_ = nullptr;
   std::optional<Position> pledged_size_;
   bool reserve_max_size_ = false;
+  // If `true`, `LZ4F_compressBegin_usingCDict()` has not been called yet.
+  bool just_initialized_ = false;
   Position initial_compressed_pos_ = 0;
   LZ4F_preferences_t preferences_{};
   RecyclingPoolOptions recycling_pool_options_;
@@ -379,20 +373,20 @@ explicit Lz4Writer(Dest&& dest,
 
 inline Lz4WriterBase::Lz4WriterBase(BufferOptions buffer_options,
                                     Lz4Dictionary dictionary,
-                                    std::optional<Position> pledged_size,
                                     bool reserve_max_size,
                                     RecyclingPoolOptions recycling_pool_options)
     : BufferedWriter(buffer_options),
       dictionary_(std::move(dictionary)),
-      pledged_size_(pledged_size),
       reserve_max_size_(reserve_max_size),
       recycling_pool_options_(recycling_pool_options) {}
 
 inline Lz4WriterBase::Lz4WriterBase(Lz4WriterBase&& that) noexcept
     : BufferedWriter(static_cast<BufferedWriter&&>(that)),
       dictionary_(std::move(that.dictionary_)),
+      compression_dictionary_(that.compression_dictionary_),
       pledged_size_(that.pledged_size_),
       reserve_max_size_(that.reserve_max_size_),
+      just_initialized_(that.just_initialized_),
       initial_compressed_pos_(that.initial_compressed_pos_),
       preferences_(that.preferences_),
       recycling_pool_options_(that.recycling_pool_options_),
@@ -404,8 +398,10 @@ inline Lz4WriterBase::Lz4WriterBase(Lz4WriterBase&& that) noexcept
 inline Lz4WriterBase& Lz4WriterBase::operator=(Lz4WriterBase&& that) noexcept {
   BufferedWriter::operator=(static_cast<BufferedWriter&&>(that));
   dictionary_ = std::move(that.dictionary_);
+  compression_dictionary_ = that.compression_dictionary_;
   pledged_size_ = that.pledged_size_;
   reserve_max_size_ = that.reserve_max_size_;
+  just_initialized_ = that.just_initialized_;
   initial_compressed_pos_ = that.initial_compressed_pos_;
   preferences_ = that.preferences_;
   recycling_pool_options_ = that.recycling_pool_options_;
@@ -420,10 +416,12 @@ inline void Lz4WriterBase::Reset(Closed) {
   BufferedWriter::Reset(kClosed);
   pledged_size_ = std::nullopt;
   reserve_max_size_ = false;
+  just_initialized_ = false;
   initial_compressed_pos_ = 0;
   preferences_ = {};
   recycling_pool_options_ = RecyclingPoolOptions();
   compressor_.reset();
+  compression_dictionary_ = nullptr;
   // Must be destroyed after `compressor_`.
   dictionary_ = Lz4Dictionary();
   stable_src_ = false;
@@ -433,16 +431,17 @@ inline void Lz4WriterBase::Reset(Closed) {
 
 inline void Lz4WriterBase::Reset(BufferOptions buffer_options,
                                  Lz4Dictionary dictionary,
-                                 std::optional<Position> pledged_size,
                                  bool reserve_max_size,
                                  RecyclingPoolOptions recycling_pool_options) {
   BufferedWriter::Reset(buffer_options);
-  pledged_size_ = pledged_size;
+  pledged_size_ = std::nullopt;
   reserve_max_size_ = reserve_max_size;
+  just_initialized_ = false;
   initial_compressed_pos_ = 0;
   recycling_pool_options_ = recycling_pool_options;
   preferences_ = {};
   compressor_.reset();
+  compression_dictionary_ = nullptr;
   // Must be destroyed after `compressor_`.
   dictionary_ = std::move(dictionary);
   stable_src_ = false;
@@ -452,13 +451,13 @@ inline void Lz4WriterBase::Reset(BufferOptions buffer_options,
 
 template <typename Dest>
 inline Lz4Writer<Dest>::Lz4Writer(Initializer<Dest> dest, Options options)
-    : Lz4WriterBase(options.effective_buffer_options(),
-                    std::move(options.dictionary()), options.pledged_size(),
+    : Lz4WriterBase(options.buffer_options(), std::move(options.dictionary()),
                     options.reserve_max_size(),
                     options.recycling_pool_options()),
       dest_(std::move(dest)) {
   Initialize(dest_.get(), options.compression_level(), options.window_log(),
-             options.store_content_checksum(), options.store_block_checksum());
+             options.store_content_checksum(), options.store_block_checksum(),
+             options.pledged_size());
 }
 
 template <typename Dest>
@@ -469,13 +468,13 @@ inline void Lz4Writer<Dest>::Reset(Closed) {
 
 template <typename Dest>
 inline void Lz4Writer<Dest>::Reset(Initializer<Dest> dest, Options options) {
-  Lz4WriterBase::Reset(options.effective_buffer_options(),
-                       std::move(options.dictionary()), options.pledged_size(),
-                       options.reserve_max_size(),
-                       options.recycling_pool_options());
+  Lz4WriterBase::Reset(
+      options.buffer_options(), std::move(options.dictionary()),
+      options.reserve_max_size(), options.recycling_pool_options());
   dest_.Reset(std::move(dest));
   Initialize(dest_.get(), options.compression_level(), options.window_log(),
-             options.store_content_checksum(), options.store_block_checksum());
+             options.store_content_checksum(), options.store_block_checksum(),
+             options.pledged_size());
 }
 
 template <typename Dest>

@@ -325,7 +325,7 @@ bool RecognizeZstd(Reader& src);
 // If the data consists of multiple frames, only the first frame is considered.
 //
 // Returns `std::nullopt` if the size was not stored or on failure. The size is
-// stored if `ZstdWriterBase::Options::pledged_size() != std::nullopt`.
+// stored if `Writer::PledgeWriteLength()` was called before compression began.
 //
 // The current position of `src` is unchanged.
 std::optional<Position> ZstdUncompressedSize(Reader& src);

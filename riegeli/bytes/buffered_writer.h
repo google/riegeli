@@ -59,9 +59,12 @@ class BufferedWriter : public Writer {
 
   void Done() override;
 
-  // Returns the options passed to the constructor.
+  // Returns or updates the options passed to the constructor.
   BufferOptions buffer_options() const {
     return buffer_sizer_.buffer_options();
+  }
+  void set_buffer_options(BufferOptions buffer_options) {
+    buffer_sizer_.set_buffer_options(buffer_options);
   }
 
   // In derived classes this must be called during initialization if writing

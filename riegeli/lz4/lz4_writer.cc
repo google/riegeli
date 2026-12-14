@@ -43,7 +43,8 @@ namespace riegeli {
 
 void Lz4WriterBase::Initialize(Writer* dest, int compression_level,
                                int window_log, bool store_content_checksum,
-                               bool store_block_checksum) {
+                               bool store_block_checksum,
+                               std::optional<Position> pledged_size) {
   ABSL_DCHECK(dest != nullptr)
       << "Failed precondition of Lz4Writer: null Writer pointer";
   if (ABSL_PREDICT_FALSE(!dest->ok())) {
@@ -52,10 +53,9 @@ void Lz4WriterBase::Initialize(Writer* dest, int compression_level,
   }
   initial_compressed_pos_ = dest->pos();
 
-  const LZ4F_CDict* compression_dictionary = nullptr;
   if (!dictionary_.empty()) {
-    compression_dictionary = dictionary_.PrepareCompressionDictionary();
-    if (ABSL_PREDICT_FALSE(compression_dictionary == nullptr)) {
+    compression_dictionary_ = dictionary_.PrepareCompressionDictionary();
+    if (ABSL_PREDICT_FALSE(compression_dictionary_ == nullptr)) {
       Fail(absl::InternalError("LZ4F_createCDict() failed"));
       return;
     }
@@ -87,31 +87,33 @@ void Lz4WriterBase::Initialize(Writer* dest, int compression_level,
   preferences_.frameInfo.contentChecksumFlag = store_content_checksum
                                                    ? LZ4F_contentChecksumEnabled
                                                    : LZ4F_noContentChecksum;
-  preferences_.frameInfo.contentSize =
-      pledged_size_ != std::nullopt
-          ? IntCast<unsigned long long>(*pledged_size_)
-          : 0;
+  preferences_.frameInfo.contentSize = 0;
   preferences_.frameInfo.dictID = dictionary_.dict_id();
   preferences_.frameInfo.blockChecksumFlag =
       store_block_checksum ? LZ4F_blockChecksumEnabled : LZ4F_noBlockChecksum;
 
-  if (pledged_size_ != std::nullopt) {
-    BufferedWriter::HintWriteLengthImpl(*pledged_size_);
-  }
-  if (ABSL_PREDICT_FALSE(!dest->Push(LZ4F_HEADER_SIZE_MAX))) {
-    FailWithoutAnnotation(AnnotateOverDest(dest->status()));
-    return;
+  just_initialized_ = true;
+  if (pledged_size != std::nullopt) PledgeWriteLengthImpl(*pledged_size);
+}
+
+inline bool Lz4WriterBase::BeginCompression(Writer& dest) {
+  ABSL_DCHECK(just_initialized_)
+      << "Failed precondition of Lz4WriterBase::BeginCompression(): "
+         "compression already started";
+  just_initialized_ = false;
+  if (ABSL_PREDICT_FALSE(!dest.Push(LZ4F_HEADER_SIZE_MAX))) {
+    return FailWithoutAnnotation(AnnotateOverDest(dest.status()));
   }
   const size_t result = LZ4F_compressBegin_usingCDict(
-      compressor_.get(), dest->cursor(), dest->available(),
-      compression_dictionary, &preferences_);
+      compressor_.get(), dest.cursor(), dest.available(),
+      compression_dictionary_, &preferences_);
   if (ABSL_PREDICT_FALSE(LZ4F_isError(result))) {
-    Fail(absl::InternalError(
+    return Fail(absl::InternalError(
         absl::StrCat("LZ4F_compressBegin_usingCDict() failed: ",
                      LZ4F_getErrorName(result))));
-    return;
   }
-  dest->move_cursor(result);
+  dest.move_cursor(result);
+  return true;
 }
 
 void Lz4WriterBase::Done() {
@@ -125,10 +127,15 @@ void Lz4WriterBase::Done() {
   BufferedWriter::Done();
   if (ABSL_PREDICT_TRUE(ok()) && compressor_ != nullptr) {
     Writer& dest = *DestWriter();
-    DoneCompression(dest);
+    if (!just_initialized_ || BeginCompression(dest)) {
+      DoneCompression(dest);
+    }
   }
   compressor_.reset();
+  compression_dictionary_ = nullptr;
+  // Must be destroyed after `compressor_`.
   dictionary_ = Lz4Dictionary();
+  just_initialized_ = false;
   associated_reader_.Reset();
 }
 
@@ -162,6 +169,36 @@ absl::Status Lz4WriterBase::AnnotateOverDest(absl::Status status) {
   return status;
 }
 
+void Lz4WriterBase::PledgeWriteLengthImpl(Position pledged_length) {
+  if (ABSL_PREDICT_FALSE(!ok())) return;
+  if (ABSL_PREDICT_FALSE(pledged_length > kMaxPosition - pos())) {
+    FailOverflow();
+    return;
+  }
+  const Position end_pos = pos() + pledged_length;
+  if (pledged_size_ != std::nullopt) {
+    if (ABSL_PREDICT_FALSE(end_pos != *pledged_size_)) {
+      Fail(absl::FailedPreconditionError(absl::StrCat(
+          "Conflicting pledged sizes: ", end_pos, " != ", *pledged_size_)));
+    }
+    return;
+  }
+  pledged_size_ = end_pos;
+  if (reserve_max_size_ && start_pos() == 0 && start_to_limit() == 0) {
+    set_buffer_options(buffer_options().set_buffer_size(
+        UnsignedMax(SaturatingIntCast<size_t>(end_pos), size_t{1})));
+  }
+  BufferedWriter::HintWriteLengthImpl(pledged_length);
+  if (just_initialized_) {
+    preferences_.frameInfo.contentSize = IntCast<unsigned long long>(end_pos);
+  }
+}
+
+void Lz4WriterBase::HintWriteLengthImpl(Position hinted_length) {
+  if (pledged_size_ != std::nullopt) return;
+  BufferedWriter::HintWriteLengthImpl(hinted_length);
+}
+
 bool Lz4WriterBase::WriteInternal(absl::string_view src) {
   ABSL_DCHECK(!src.empty())
       << "Failed precondition of BufferedWriter::WriteInternal(): "
@@ -186,6 +223,9 @@ bool Lz4WriterBase::WriteInternal(absl::string_view src) {
   ABSL_DCHECK(compressor_ != nullptr)
       << "compressor_ == nullptr when the pledged size was already written, "
          "which was checked above";
+  if (just_initialized_) {
+    if (ABSL_PREDICT_FALSE(!BeginCompression(dest))) return false;
+  }
   size_t block_size;
   switch (preferences_.frameInfo.blockSizeID) {
     case LZ4F_max64KB:
@@ -245,6 +285,9 @@ bool Lz4WriterBase::FlushImpl(FlushType flush_type) {
   if (ABSL_PREDICT_FALSE(!BufferedWriter::FlushImpl(flush_type))) return false;
   if (compressor_ == nullptr) return true;
   Writer& dest = *DestWriter();
+  if (just_initialized_) {
+    if (ABSL_PREDICT_FALSE(!BeginCompression(dest))) return false;
+  }
   if (ABSL_PREDICT_FALSE(!dest.Push(LZ4F_compressBound(0, &preferences_)))) {
     return FailWithoutAnnotation(AnnotateOverDest(dest.status()));
   }

@@ -300,7 +300,7 @@ bool RecognizeLz4(Reader& src, RecyclingPoolOptions recycling_pool_options =
 // If the data consists of multiple frames, only the first frame is considered.
 //
 // Returns `std::nullopt` if the size was not stored or on failure. The size is
-// stored if `Lz4WriterBase::Options::pledged_size() != std::nullopt`.
+// stored if `Writer::PledgeWriteLength()` was called before compression began.
 //
 // The current position of `src` is unchanged.
 std::optional<Position> Lz4UncompressedSize(

@@ -204,8 +204,11 @@ class ReadBufferSizer {
   ABSL_ATTRIBUTE_REINITIALIZES void Reset();
   ABSL_ATTRIBUTE_REINITIALIZES void Reset(BufferOptions buffer_options);
 
-  // Returns the options passed to the constructor.
+  // Returns or updates the options passed to the constructor.
   BufferOptions buffer_options() const { return buffer_options_; }
+  void set_buffer_options(BufferOptions buffer_options) {
+    buffer_options_ = buffer_options;
+  }
 
   // Intended storage for the hint set by `Reader::HintReadAll()`.
   //
@@ -294,8 +297,11 @@ class WriteBufferSizer {
   ABSL_ATTRIBUTE_REINITIALIZES void Reset();
   ABSL_ATTRIBUTE_REINITIALIZES void Reset(BufferOptions buffer_options);
 
-  // Returns the options passed to the constructor.
+  // Returns or updates the options passed to the constructor.
   BufferOptions buffer_options() const { return buffer_options_; }
+  void set_buffer_options(BufferOptions buffer_options) {
+    buffer_options_ = buffer_options;
+  }
 
   // Intended storage for the hint set by
   // `{,Backward}Writer::HintWriteLength()`.

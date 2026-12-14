@@ -56,7 +56,8 @@ static_assert(ZstdWriterBase::Options::kMaxTargetCBlockSize ==
 void ZstdWriterBase::Initialize(Writer* dest, int compression_level,
                                 int window_log_or_0,
                                 int target_cblock_size_or_0,
-                                bool store_checksum) {
+                                bool store_checksum,
+                                std::optional<Position> pledged_size) {
   ABSL_DCHECK(dest != nullptr)
       << "Failed precondition of ZstdWriter: null Writer pointer";
   if (ABSL_PREDICT_FALSE(!dest->ok())) {
@@ -121,17 +122,6 @@ void ZstdWriterBase::Initialize(Writer* dest, int compression_level,
       return;
     }
   }
-  if (pledged_size_ != std::nullopt) {
-    BufferedWriter::HintWriteLengthImpl(*pledged_size_);
-    const size_t result = ZSTD_CCtx_setPledgedSrcSize(
-        compressor_.get(), IntCast<unsigned long long>(*pledged_size_));
-    if (ABSL_PREDICT_FALSE(ZSTD_isError(result))) {
-      Fail(absl::InternalError(
-          absl::StrCat("ZSTD_CCtx_setPledgedSrcSize() failed: ",
-                       ZSTD_getErrorName(result))));
-      return;
-    }
-  }
   if (!dictionary_.empty()) {
     compression_dictionary_ =
         dictionary_.PrepareCompressionDictionary(compression_level);
@@ -147,6 +137,8 @@ void ZstdWriterBase::Initialize(Writer* dest, int compression_level,
       return;
     }
   }
+  just_initialized_ = true;
+  if (pledged_size != std::nullopt) PledgeWriteLengthImpl(*pledged_size);
 }
 
 void ZstdWriterBase::DoneBehindBuffer(absl::string_view src) {
@@ -161,6 +153,7 @@ void ZstdWriterBase::DoneBehindBuffer(absl::string_view src) {
 void ZstdWriterBase::Done() {
   BufferedWriter::Done();
   dictionary_ = ZstdDictionary();
+  just_initialized_ = false;
   compressor_.reset();
   // Must be destroyed after `compressor_`.
   compression_dictionary_.reset();
@@ -185,13 +178,42 @@ absl::Status ZstdWriterBase::AnnotateOverDest(absl::Status status) {
   return status;
 }
 
+void ZstdWriterBase::PledgeWriteLengthImpl(Position pledged_length) {
+  if (ABSL_PREDICT_FALSE(!ok())) return;
+  if (ABSL_PREDICT_FALSE(pledged_length > kMaxPosition - pos())) {
+    FailOverflow();
+    return;
+  }
+  const Position end_pos = pos() + pledged_length;
+  if (pledged_size_ != std::nullopt) {
+    if (ABSL_PREDICT_FALSE(end_pos != *pledged_size_)) {
+      Fail(absl::FailedPreconditionError(absl::StrCat(
+          "Conflicting pledged sizes: ", end_pos, " != ", *pledged_size_)));
+    }
+    return;
+  }
+  pledged_size_ = end_pos;
+  if (reserve_max_size_ && start_pos() == 0 && start_to_limit() == 0) {
+    set_buffer_options(buffer_options().set_buffer_size(
+        UnsignedMax(SaturatingIntCast<size_t>(end_pos), size_t{1})));
+  }
+  BufferedWriter::HintWriteLengthImpl(pledged_length);
+  if (!just_initialized_) return;
+  const size_t result = ZSTD_CCtx_setPledgedSrcSize(
+      compressor_.get(), IntCast<unsigned long long>(end_pos));
+  if (ABSL_PREDICT_FALSE(ZSTD_isError(result))) {
+    Fail(absl::InternalError(absl::StrCat(
+        "ZSTD_CCtx_setPledgedSrcSize() failed: ", ZSTD_getErrorName(result))));
+  }
+}
+
 void ZstdWriterBase::HintWriteLengthImpl(Position hinted_length) {
+  if (pledged_size_ != std::nullopt) return;
   BufferedWriter::HintWriteLengthImpl(hinted_length);
-  if (ABSL_PREDICT_FALSE(!ok()) || compressor_ == nullptr) return;
-  // Ignore failure if compression already started.
-  ZSTD_CCtx_setParameter(
-      compressor_.get(), ZSTD_c_srcSizeHint,
-      SaturatingIntCast<int>(SaturatingAdd(pos(), hinted_length)));
+  if (ABSL_PREDICT_FALSE(!ok()) || !just_initialized_) return;
+  const int src_size_hint =
+      SaturatingIntCast<int>(SaturatingAdd(pos(), hinted_length));
+  ZSTD_CCtx_setParameter(compressor_.get(), ZSTD_c_srcSizeHint, src_size_hint);
 }
 
 bool ZstdWriterBase::WriteInternal(absl::string_view src) {
@@ -238,6 +260,7 @@ inline bool ZstdWriterBase::WriteInternal(absl::string_view src, Writer& dest,
       }
     }
   }
+  just_initialized_ = false;
   ZSTD_inBuffer input = {src.data(), src.size(), 0};
   for (;;) {
     ZSTD_outBuffer output = {dest.cursor(), dest.available(), 0};
