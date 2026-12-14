@@ -27,6 +27,7 @@
 #include "absl/status/status.h"
 #include "absl/strings/cord.h"
 #include "absl/strings/string_view.h"
+#include "riegeli/base/arithmetic.h"
 #include "riegeli/base/chain.h"
 #include "riegeli/base/dependency.h"
 #include "riegeli/base/external_ref.h"
@@ -185,6 +186,7 @@ class PrefixLimitingBackwardWriter : public PrefixLimitingBackwardWriterBase {
 
  protected:
   void Done() override;
+  void PledgeWriteLengthImpl(Position pledged_length) override;
   void HintWriteLengthImpl(Position hinted_length) override;
   bool FlushImpl(FlushType flush_type) override;
 
@@ -249,14 +251,16 @@ inline void PrefixLimitingBackwardWriterBase::SyncBuffer(BackwardWriter& dest) {
 }
 
 inline void PrefixLimitingBackwardWriterBase::MakeBuffer(BackwardWriter& dest) {
+  set_buffer(dest.limit(), dest.available());
+  if (ABSL_PREDICT_FALSE(!dest.ok())) {
+    set_start_pos(SaturatingSub(dest.pos(), base_pos_));
+    FailWithoutAnnotation(AnnotateOverDest(dest.status()));
+    return;
+  }
   ABSL_DCHECK_GE(dest.pos(), base_pos_)
       << "PrefixLimitingBackwardWriter destination "
          "changed position unexpectedly";
-  set_buffer(dest.limit(), dest.available());
   set_start_pos(dest.pos() - base_pos_);
-  if (ABSL_PREDICT_FALSE(!dest.ok())) {
-    FailWithoutAnnotation(AnnotateOverDest(dest.status()));
-  }
 }
 
 template <typename Dest>
@@ -308,6 +312,17 @@ void PrefixLimitingBackwardWriter<Dest>::Done() {
     if (ABSL_PREDICT_FALSE(!dest_->Close())) {
       FailWithoutAnnotation(AnnotateOverDest(dest_->status()));
     }
+  }
+}
+
+template <typename Dest>
+void PrefixLimitingBackwardWriter<Dest>::PledgeWriteLengthImpl(
+    Position pledged_length) {
+  if (dest_.IsOwning()) {
+    if (ABSL_PREDICT_FALSE(!ok())) return;
+    SyncBuffer(*dest_);
+    dest_->PledgeWriteLength(pledged_length);
+    MakeBuffer(*dest_);
   }
 }
 

@@ -103,6 +103,9 @@ class WrappingDigester {
     base_.Reset(riegeli::Maker(std::forward<Args>(args)...));
   }
 
+  void PledgeWriteLength(Position pledged_length) {
+    if (base_.IsOwning()) base_.get().PledgeWriteLength(pledged_length);
+  }
   void HintWriteLength(Position hinted_length) {
     if (base_.IsOwning()) base_.get().HintWriteLength(hinted_length);
   }

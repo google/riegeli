@@ -36,6 +36,9 @@ void DigesterBaseHandle::FailedDigestMethodDefault() {
          "DigesterHandle with a non-void DigesterHandle::DigestType";
 }
 
+void DigesterBaseHandle::PledgeWriteLengthMethodDefault(
+    TypeErasedRef /*target*/, Position /*pledged_length*/) {}
+
 void DigesterBaseHandle::HintWriteLengthMethodDefault(
     TypeErasedRef /*target*/, Position /*hinted_length*/) {}
 

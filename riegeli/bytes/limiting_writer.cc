@@ -39,11 +39,15 @@ void LimitingWriterBase::Initialize(Writer* dest, Options options,
                                     bool is_owning) {
   ABSL_DCHECK(dest != nullptr)
       << "Failed precondition of LimitingWriter: null Writer pointer";
-  if (is_owning && exact()) {
+  if (is_owning && exact() && ABSL_PREDICT_TRUE(dest->ok())) {
     if (options.max_pos() != std::nullopt) {
-      dest->HintWriteLength(SaturatingSub(*options.max_pos(), dest->pos()));
+      if (*options.max_pos() >= dest->pos()) {
+        dest->PledgeWriteLength(*options.max_pos() - dest->pos());
+      }
     } else if (options.max_length() != std::nullopt) {
-      dest->HintWriteLength(*options.max_length());
+      if (*options.max_length() <= kMaxPosition - dest->pos()) {
+        dest->PledgeWriteLength(*options.max_length());
+      }
     }
   }
   set_buffer(dest->start(), dest->start_to_limit(), dest->start_to_cursor());

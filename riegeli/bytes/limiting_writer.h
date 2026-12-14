@@ -262,6 +262,7 @@ class LimitingWriter : public LimitingWriterBase {
 
  protected:
   void Done() override;
+  void PledgeWriteLengthImpl(Position pledged_length) override;
   void HintWriteLengthImpl(Position hinted_length) override;
   bool FlushImpl(FlushType flush_type) override;
 
@@ -380,6 +381,23 @@ void LimitingWriter<Dest>::Done() {
     if (ABSL_PREDICT_FALSE(!dest_->Close())) {
       FailWithoutAnnotation(dest_->status());
     }
+  }
+}
+
+template <typename Dest>
+void LimitingWriter<Dest>::PledgeWriteLengthImpl(Position pledged_length) {
+  if (dest_.IsOwning() && !exact()) {
+    if (ABSL_PREDICT_FALSE(!ok())) return;
+    if (ABSL_PREDICT_FALSE(!SyncBuffer(*dest_))) return;
+    if (pledged_length <= max_length()) {
+      dest_->PledgeWriteLength(pledged_length);
+    } else {
+      // Writing proceeds up to the limit and fails unless the limit is raised
+      // later. Forwarding `max_length()` as a length hint bounds preallocation
+      // while allowing a raised limit to succeed.
+      dest_->HintWriteLength(max_length());
+    }
+    MakeBuffer(*dest_);
   }
 }
 

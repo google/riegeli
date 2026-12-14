@@ -63,6 +63,23 @@ struct SupportsDigesterBaseHandle<
 //   // All of the following methods returning `bool` return `true` on success.
 //   // They may also return `void` which is treated as `true`.
 //
+//   // Pledges that `pledged_length` bytes will be written from the current
+//   // position, then `Close()` will be called. Calling `Close()` itself is
+//   // not pledged: the digester may be destroyed before completing the pledge.
+//   // This may improve performance and memory usage.
+//   //
+//   // This implies `HintWriteLength(pledged_length)`, so there is no need to
+//   // also call `HintWriteLength()`.
+//   //
+//   // This is advisory: a digester may treat
+//   // `PledgeWriteLength(pledged_length)` equivalently to
+//   // `HintWriteLength(pledged_length)`, or it may rely on the pledge and fail
+//   // if it is violated.
+//   //
+//   // Optional. If absent, implemented in terms of
+//   // `HintWriteLength(pledged_length)`.
+//   void PledgeWriteLength(Position pledged_length);
+//
 //   // Hints that `hinted_length` bytes will be written from the current
 //   // position. This may improve performance and memory usage.
 //   //
@@ -142,6 +159,21 @@ class DigesterBaseHandle
 
   friend bool operator==(DigesterBaseHandle a, std::nullptr_t) {
     return a.target().empty();
+  }
+
+  // Pledges that `pledged_length` bytes will be written from the current
+  // position, then `Close()` will be called. Calling `Close()` itself is not
+  // pledged: the digester may be destroyed before completing the pledge. This
+  // may improve performance and memory usage.
+  //
+  // This implies `HintWriteLength(pledged_length)`, so there is no need to also
+  // call `HintWriteLength()`.
+  //
+  // This is advisory: a digester may treat `PledgeWriteLength(pledged_length)`
+  // equivalently to `HintWriteLength(pledged_length)`, or it may rely on the
+  // pledge and fail if it is violated.
+  void PledgeWriteLength(Position pledged_length) {
+    methods_->pledge_write_length(target_, pledged_length);
   }
 
   // Hints that `hinted_length` bytes will be written from the current
@@ -236,6 +268,13 @@ class DigesterBaseHandle
   }
 
   template <typename T, typename Enable = void>
+  struct DigesterTargetHasPledgeWriteLength : std::false_type {};
+  template <typename T>
+  struct DigesterTargetHasPledgeWriteLength<
+      T, std::void_t<decltype(std::declval<T&>().PledgeWriteLength(
+             std::declval<Position>()))>> : std::true_type {};
+
+  template <typename T, typename Enable = void>
   struct DigesterTargetHasHintWriteLength : std::false_type {};
   template <typename T>
   struct DigesterTargetHasHintWriteLength<
@@ -278,6 +317,8 @@ class DigesterBaseHandle
              decltype(std::declval<const T&>().status()), absl::Status>>>
       : std::true_type {};
 
+  static void PledgeWriteLengthMethodDefault(TypeErasedRef target,
+                                             Position pledged_length);
   static void HintWriteLengthMethodDefault(TypeErasedRef target,
                                            Position hinted_length);
   static bool WriteMethodDefault(TypeErasedRef target, absl::string_view src);
@@ -287,6 +328,16 @@ class DigesterBaseHandle
   static bool WriteByteFillMethodDefault(TypeErasedRef target, ByteFill src);
   static bool CloseMethodDefault(TypeErasedRef target);
   static absl::Status StatusMethodDefault(TypeErasedRef target);
+
+  template <typename T>
+  static void PledgeWriteLengthMethod(TypeErasedRef target,
+                                      Position pledged_length) {
+    if constexpr (DigesterTargetHasPledgeWriteLength<T>::value) {
+      target.Cast<T&>().PledgeWriteLength(pledged_length);
+    } else if constexpr (DigesterTargetHasHintWriteLength<T>::value) {
+      target.Cast<T&>().HintWriteLength(pledged_length);
+    }
+  }
 
   template <typename T>
   static void HintWriteLengthMethod(TypeErasedRef target,
@@ -380,6 +431,7 @@ class DigesterBaseHandle
 
  protected:
   struct Methods {
+    void (*pledge_write_length)(TypeErasedRef target, Position pledged_length);
     void (*hint_write_length)(TypeErasedRef target, Position hinted_length);
     bool (*write)(TypeErasedRef target, absl::string_view src);
     bool (*write_chain)(TypeErasedRef target, const Chain& src);
@@ -389,17 +441,24 @@ class DigesterBaseHandle
     absl::Status (*status)(TypeErasedRef target);
   };
 
-  static constexpr Methods kMethodsDefault = {
-      HintWriteLengthMethodDefault, WriteMethodDefault,
-      WriteChainMethodDefault,      WriteCordMethodDefault,
-      WriteByteFillMethodDefault,   CloseMethodDefault,
-      StatusMethodDefault};
+  static constexpr Methods kMethodsDefault = {PledgeWriteLengthMethodDefault,
+                                              HintWriteLengthMethodDefault,
+                                              WriteMethodDefault,
+                                              WriteChainMethodDefault,
+                                              WriteCordMethodDefault,
+                                              WriteByteFillMethodDefault,
+                                              CloseMethodDefault,
+                                              StatusMethodDefault};
 
   template <typename T>
-  static constexpr Methods kMethods = {
-      HintWriteLengthMethod<T>, WriteMethod<T>,         WriteChainMethod<T>,
-      WriteCordMethod<T>,       WriteByteFillMethod<T>, CloseMethod<T>,
-      StatusMethod<T>};
+  static constexpr Methods kMethods = {PledgeWriteLengthMethod<T>,
+                                       HintWriteLengthMethod<T>,
+                                       WriteMethod<T>,
+                                       WriteChainMethod<T>,
+                                       WriteCordMethod<T>,
+                                       WriteByteFillMethod<T>,
+                                       CloseMethod<T>,
+                                       StatusMethod<T>};
 
   explicit DigesterBaseHandle(const Methods* methods, TypeErasedRef target)
       : methods_(methods), target_(target) {}

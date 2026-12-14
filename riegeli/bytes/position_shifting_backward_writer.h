@@ -184,6 +184,7 @@ class PositionShiftingBackwardWriter
 
  protected:
   void Done() override;
+  void PledgeWriteLengthImpl(Position pledged_length) override;
   void HintWriteLengthImpl(Position hinted_length) override;
   bool FlushImpl(FlushType flush_type) override;
 
@@ -317,6 +318,17 @@ void PositionShiftingBackwardWriter<Dest>::Done() {
     if (ABSL_PREDICT_FALSE(!dest_->Close())) {
       FailWithoutAnnotation(AnnotateOverDest(dest_->status()));
     }
+  }
+}
+
+template <typename Dest>
+void PositionShiftingBackwardWriter<Dest>::PledgeWriteLengthImpl(
+    Position pledged_length) {
+  if (dest_.IsOwning()) {
+    if (ABSL_PREDICT_FALSE(!ok())) return;
+    SyncBuffer(*dest_);
+    dest_->PledgeWriteLength(pledged_length);
+    MakeBuffer(*dest_);
   }
 }
 

@@ -57,6 +57,40 @@ class BackwardWriter : public Object {
   // The implementation in this class adds an assertion.
   bool Close();
 
+  // Pledges that `pledged_length` bytes will be written sequentially from the
+  // current position, then `Close()` will be called. Calling `Close()` itself
+  // is not pledged: the `BackwardWriter` may be destroyed before completing the
+  // pledge.
+  //
+  // This may improve performance and memory usage:
+  //  * Larger buffer sizes may be used before reaching the pledged length, and
+  //    a smaller buffer size may be used when reaching the pledged length.
+  //  * The size may be stored in a stream header.
+  //  * This pledge may be propagated to owned destinations.
+  //  * Other consequences are possible.
+  //
+  // This implies `HintWriteLength(pledged_length)`, so there is no need to also
+  // call `HintWriteLength()`.
+  //
+  // This is advisory: a `BackwardWriter` may treat
+  // `PledgeWriteLength(pledged_length)` equivalently to
+  // `HintWriteLength(pledged_length)`, or it may rely on the pledge and fail if
+  // it is violated:
+  //  * Writing past `pos() + pledged_length` may fail.
+  //  * Calling `Close()` before reaching `pos() + pledged_length` may fail.
+  //  * Calling `Truncate()` may fail, or cause later operations or `Close()` to
+  //    fail.
+  //  * Calling `PledgeWriteLength()` again is valid only if
+  //    `pos() + pledged_length` agrees with the end position from the previous
+  //    call; otherwise it may fail.
+  //
+  // If a `BackwardWriter` tracks the pledged length, calling
+  // `HintWriteLength()` afterwards does not cancel or override it.
+  //
+  // `PledgeWriteLength()` is usually called from the same abstraction layer
+  // which later calls `Close()`.
+  void PledgeWriteLength(Position pledged_length);
+
   // Hints that `hinted_length` bytes will be written sequentially from the
   // current position, then `Close()` will be called.
   //
@@ -340,6 +374,13 @@ class BackwardWriter : public Object {
   // size or if `start_pos()` would overflow.
   ABSL_ATTRIBUTE_COLD bool FailOverflow();
 
+  // Implementation of `PledgeWriteLength()`.
+  //
+  // By default delegates to `HintWriteLengthImpl(pledged_length)`.
+  virtual void PledgeWriteLengthImpl(Position pledged_length) {
+    HintWriteLengthImpl(pledged_length);
+  }
+
   // Implementation of `HintWriteLength()`.
   virtual void HintWriteLengthImpl(Position /*hinted_length*/) {}
 
@@ -474,6 +515,11 @@ inline bool BackwardWriter::Close() {
 inline void BackwardWriter::Done() {
   start_pos_ = pos();
   set_buffer();
+}
+
+inline void BackwardWriter::PledgeWriteLength(Position pledged_length) {
+  AssertInitialized(cursor(), start_to_cursor());
+  PledgeWriteLengthImpl(pledged_length);
 }
 
 inline void BackwardWriter::HintWriteLength(Position hinted_length) {

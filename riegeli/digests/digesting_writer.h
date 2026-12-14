@@ -17,6 +17,7 @@
 
 #include <stddef.h>
 
+#include <limits>
 #include <tuple>
 #include <type_traits>
 #include <utility>
@@ -230,6 +231,7 @@ class DigestingWriter : public DigestingWriterBase {
   bool WriteToDigester(absl::string_view src) override {
     return digester_.get().Write(src);
   }
+  void PledgeWriteLengthImpl(Position pledged_length) override;
   void HintWriteLengthImpl(Position hinted_length) override;
   bool FlushImpl(FlushType flush_type) override;
 
@@ -410,6 +412,39 @@ void DigestingWriter<Digester, Dest>::Done() {
   }
   if (digester_.IsOwning()) {
     if (ABSL_PREDICT_FALSE(!digester_.get().Close())) FailFromDigester();
+  }
+}
+
+template <typename Digester, typename Dest>
+void DigestingWriter<Digester, Dest>::PledgeWriteLengthImpl(
+    Position pledged_length) {
+  if (dest_.IsOwning()) {
+    if (ABSL_PREDICT_FALSE(!ok())) return;
+    if (ABSL_PREDICT_FALSE(!SyncBuffer(*dest_))) return;
+    dest_->PledgeWriteLength(pledged_length);
+    if (digester_.IsOwning()) digester_.get().PledgeWriteLength(pledged_length);
+    MakeBuffer(*dest_);
+    if (digester_.IsOwning()) {
+      if (absl::Status status = digester_.get().status();
+          ABSL_PREDICT_FALSE(!status.ok())) {
+        Fail(std::move(status));
+      }
+    }
+  } else if (digester_.IsOwning()) {
+    if (ABSL_PREDICT_FALSE(!ok())) return;
+    // Include buffered bytes not yet written to `digester_`.
+    if (ABSL_PREDICT_FALSE(pledged_length >
+                           std::numeric_limits<Position>::max() -
+                               Position{start_to_cursor()})) {
+      FailOverflow();
+      return;
+    }
+    digester_.get().PledgeWriteLength(Position{start_to_cursor()} +
+                                      pledged_length);
+    if (absl::Status status = digester_.get().status();
+        ABSL_PREDICT_FALSE(!status.ok())) {
+      Fail(std::move(status));
+    }
   }
 }
 
