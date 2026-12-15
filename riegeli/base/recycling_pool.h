@@ -27,6 +27,7 @@
 #include <vector>
 
 #include "absl/base/attributes.h"
+#include "absl/base/no_destructor.h"
 #include "absl/base/optimization.h"
 #include "absl/base/thread_annotations.h"
 #include "absl/container/flat_hash_map.h"
@@ -39,7 +40,6 @@
 #include "riegeli/base/arithmetic.h"
 #include "riegeli/base/background_cleaner.h"
 #include "riegeli/base/compare.h"
-#include "riegeli/base/global.h"
 
 namespace riegeli {
 
@@ -102,13 +102,21 @@ class RecyclingPoolOptions {
   template <typename T, typename Key, typename Deleter, typename ShouldRecycle>
   friend class KeyedRecyclingPool;
 
+  static constexpr uint32_t kDefaultMaxAgeSeconds =
+      60;  // `AgeToSeconds(kDefaultMaxAge)`
+
   static uint32_t AgeToSeconds(absl::Duration age);  // Round up.
 
+  bool is_default() const {
+    return max_size_ == uint32_t{kDefaultMaxSize} &&
+           max_age_seconds_ == kDefaultMaxAgeSeconds;
+  }
+
   // Use `uint32_t` instead of `size_t` to reduce the object size.
-  uint32_t max_size_ = IntCast<uint32_t>(kDefaultMaxSize);
+  uint32_t max_size_ = uint32_t{kDefaultMaxSize};
   // Use `uint32_t` instead of `absl::Duration` to reduce the object size.
   // `std::numeric_limits<uint32_t>::max()` means `absl::InfiniteDuration()`.
-  uint32_t max_age_seconds_ = 60;  // `AgeToSeconds(kDefaultMaxAge)`
+  uint32_t max_age_seconds_ = kDefaultMaxAgeSeconds;
 };
 
 // Default `ShouldRecycle` predicate for `RecyclingPool` and
@@ -462,7 +470,14 @@ class RecyclingPool<T, Deleter, ShouldRecycle>::Recycler {
 template <typename T, typename Deleter, typename ShouldRecycle>
 RecyclingPool<T, Deleter, ShouldRecycle>&
 RecyclingPool<T, Deleter, ShouldRecycle>::global(RecyclingPoolOptions options) {
-  class ABSL_CACHELINE_ALIGNED Pools {
+  if (ABSL_PREDICT_TRUE(options.is_default())) {
+    struct alignas(ABSL_CACHELINE_SIZE) DefaultPool {
+      RecyclingPool pool;
+    };
+    static absl::NoDestructor<DefaultPool> default_pool;
+    return default_pool->pool;
+  }
+  class alignas(ABSL_CACHELINE_SIZE) Pools {
    public:
     RecyclingPool& GetPool(RecyclingPoolOptions options) {
       std::pair<const recycling_pool_internal::RecyclingPoolOptionsKey,
@@ -493,7 +508,8 @@ RecyclingPool<T, Deleter, ShouldRecycle>::global(RecyclingPoolOptions options) {
         pools_ ABSL_GUARDED_BY(mutex_);
   };
 
-  return Global([] { return Pools(); }).GetPool(options);
+  static absl::NoDestructor<Pools> pools;
+  return pools->GetPool(options);
 }
 
 template <typename T, typename Deleter, typename ShouldRecycle>
@@ -666,7 +682,14 @@ template <typename T, typename Key, typename Deleter, typename ShouldRecycle>
 KeyedRecyclingPool<T, Key, Deleter, ShouldRecycle>&
 KeyedRecyclingPool<T, Key, Deleter, ShouldRecycle>::global(
     RecyclingPoolOptions options) {
-  class Pools {
+  if (ABSL_PREDICT_TRUE(options.is_default())) {
+    struct alignas(ABSL_CACHELINE_SIZE) DefaultPool {
+      KeyedRecyclingPool pool;
+    };
+    static absl::NoDestructor<DefaultPool> default_pool;
+    return default_pool->pool;
+  }
+  class alignas(ABSL_CACHELINE_SIZE) Pools {
    public:
     KeyedRecyclingPool& GetPool(RecyclingPoolOptions options) {
       std::pair<const recycling_pool_internal::RecyclingPoolOptionsKey,
@@ -699,7 +722,8 @@ KeyedRecyclingPool<T, Key, Deleter, ShouldRecycle>::global(
         pools_ ABSL_GUARDED_BY(mutex_);
   };
 
-  return Global([] { return Pools(); }).GetPool(options);
+  static absl::NoDestructor<Pools> pools;
+  return pools->GetPool(options);
 }
 
 template <typename T, typename Key, typename Deleter, typename ShouldRecycle>
