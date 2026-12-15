@@ -91,34 +91,57 @@ class BackgroundCleaner::Impl {
   }
 
  private:
-  // Runs on a timer thread. Dispatches due cleanings to a thread pool worker
-  // via `RunTimerCleaning()`.
+  // Runs on a timer thread. Handles `Client::TryCleanFast()` inline and
+  // dispatches remaining due cleanings to a thread pool worker via
+  // `RunTimerCleaning()`.
   void TimerCallback(absl::Time deadline) ABSL_LOCKS_EXCLUDED(mutex_) {
-    absl::MutexLock lock(mutex_);
-    EraseScheduledTimer(deadline);
-    if (current_entry_ != nullptr || head_.next == &head_) return;
-    const absl::Time now = absl::Now();
-    if (head_.next->deadline > now) {
-      // An earlier entry was cancelled, the timer fired slightly early, or the
-      // deadline was clamped to `kMaxTimerDelay`. Arm a timer if no earlier one
-      // is already scheduled.
-      ScheduleTimer(now);
-      return;
+    absl::Time now;
+    const auto take_next =
+        [this, &now]() ABSL_EXCLUSIVE_LOCKS_REQUIRED(mutex_) -> Client* {
+      if (head_.next == &head_) return nullptr;
+      if (head_.next->deadline > now) {
+        // An earlier entry was cancelled or finished fast cleaning, the timer
+        // fired slightly early, or the deadline was clamped to
+        // `kMaxTimerDelay`. Arm a timer if no earlier one is already scheduled.
+        ScheduleTimer(now);
+        return nullptr;
+      }
+      Entry* const entry = head_.next;
+      Unlink(entry);
+      entry->deadline = absl::InfiniteFuture();
+      current_entry_ = entry;
+      return entry->client;
+    };
+
+    Client* client = nullptr;
+    {
+      absl::MutexLock lock(mutex_);
+      EraseScheduledTimer(deadline);
+      if (current_entry_ == nullptr && head_.next != &head_) {
+        now = absl::Now();
+        client = take_next();
+      }
     }
-    Entry* const entry = head_.next;
-    Unlink(entry);
-    entry->deadline = absl::InfiniteFuture();
-    // Leave `current_entry_` set for `RunTimerCleaning()` to clear, so
-    // `Cancel()` waits and no redundant timer is scheduled.
-    current_entry_ = entry;
-    current_client_ = entry->client;
-    current_now_ = now;
-    parallelism_internal::Schedule([this] { RunTimerCleaning(); });
+    while (client != nullptr) {
+      if (!client->TryCleanFast(now)) {
+        // Leave `current_entry_` set for `RunTimerCleaning()` to clear, so
+        // `Cancel()` waits and no redundant timer is scheduled.
+        current_client_ = client;
+        current_now_ = now;
+        parallelism_internal::Schedule([this] { RunTimerCleaning(); });
+        return;
+      }
+      absl::MutexLock lock(mutex_);
+      FinishCleaning();
+      client = take_next();
+    }
   }
 
   // Runs on a thread pool worker thread. Assumes the caller already set
   // `current_entry_`, `current_client_`, and `current_now_`, and clears
-  // `current_entry_` before returning.
+  // `current_entry_` before returning. Calls `Client::Clean()` directly for
+  // subsequent due entries without `Client::TryCleanFast()` because a worker
+  // thread is already running.
   void RunTimerCleaning() ABSL_LOCKS_EXCLUDED(mutex_) {
     Client* client = current_client_;
     absl::Time now = current_now_;

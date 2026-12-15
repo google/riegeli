@@ -208,6 +208,7 @@ class RecyclingPool : private BackgroundCleaner::Client {
   void RawPut(RawHandle object);
 
  protected:
+  bool TryCleanFast(absl::Time now) override;
   void Clean(absl::Time now) override;
 
  private:
@@ -323,6 +324,7 @@ class KeyedRecyclingPool : private BackgroundCleaner::Client {
   void RawPut(const Key& key, RawHandle object);
 
  protected:
+  bool TryCleanFast(absl::Time now) override;
   void Clean(absl::Time now) override;
 
  private:
@@ -349,6 +351,14 @@ class KeyedRecyclingPool : private BackgroundCleaner::Client {
   using ByKeyEntries = std::list<ByKeyEntry>;
 
   using ByKey = absl::flat_hash_map<Key, ByKeyEntries>;
+
+  // Removes a cached tombstone entry (`cache_`) if it is at the front of
+  // `by_age_`. If the oldest remaining entry has expired (`deadline <= now`),
+  // returns its `by_key_` iterator. Otherwise sets `deadline` to the next
+  // remaining deadline (or `absl::InfiniteFuture()` if `by_age_` is empty) and
+  // returns `by_key_.end()`.
+  typename ByKey::iterator FindNextExpired(absl::Time now, absl::Time& deadline)
+      ABSL_EXCLUSIVE_LOCKS_REQUIRED(mutex_);
 
   uint32_t max_size_;
   uint32_t max_age_seconds_;
@@ -580,9 +590,25 @@ void RecyclingPool<T, Deleter, ShouldRecycle>::RawPut(RawHandle object) {
 }
 
 template <typename T, typename Deleter, typename ShouldRecycle>
+bool RecyclingPool<T, Deleter, ShouldRecycle>::TryCleanFast(absl::Time now) {
+  absl::Time deadline;
+  {
+    absl::MutexLock lock(mutex_);
+    if (ring_buffer_size_ == 0) return true;
+    size_t index = ring_buffer_end_;
+    if (index < ring_buffer_size_) index += ring_buffer_by_age_.size();
+    index -= ring_buffer_size_;
+    deadline = ring_buffer_by_age_[index].deadline;
+    if (deadline <= now) return false;
+  }
+  cleaner_.Schedule(deadline);
+  return true;
+}
+
+template <typename T, typename Deleter, typename ShouldRecycle>
 void RecyclingPool<T, Deleter, ShouldRecycle>::Clean(absl::Time now) {
   absl::InlinedVector<RawHandle, 16> evicted;
-  absl::Time deadline;
+  absl::Time deadline = absl::InfiniteFuture();
   {
     absl::MutexLock lock(mutex_);
     size_t index = ring_buffer_end_;
@@ -591,7 +617,7 @@ void RecyclingPool<T, Deleter, ShouldRecycle>::Clean(absl::Time now) {
     for (;;) {
       if (ring_buffer_size_ == 0) {
         // Everything evicted, no need to schedule cleaning.
-        return;
+        break;
       }
       Entry& entry = ring_buffer_by_age_[index];
       if (entry.deadline > now) {
@@ -829,69 +855,86 @@ void KeyedRecyclingPool<T, Key, Deleter, ShouldRecycle>::RawPut(
 }
 
 template <typename T, typename Key, typename Deleter, typename ShouldRecycle>
+bool KeyedRecyclingPool<T, Key, Deleter, ShouldRecycle>::TryCleanFast(
+    absl::Time now) {
+  absl::Time deadline;
+  {
+    absl::MutexLock lock(mutex_);
+    if (FindNextExpired(now, deadline) != by_key_.end()) return false;
+  }
+  cleaner_.Schedule(deadline);
+  return true;
+}
+
+template <typename T, typename Key, typename Deleter, typename ShouldRecycle>
 void KeyedRecyclingPool<T, Key, Deleter, ShouldRecycle>::Clean(absl::Time now) {
   absl::InlinedVector<RawHandle, 16> evicted;
   absl::Time deadline;
   {
     absl::MutexLock lock(mutex_);
-    for (;; by_age_.pop_front()) {
-      if (by_age_.empty()) {
-        // Everything evicted, no need to schedule cleaning.
-        return;
-      }
-      const ByAgeEntry& by_age_entry = by_age_.front();
-      if (by_age_entry.deadline > now) {
-        if (cache_ != by_key_.end() && cache_->first == by_age_entry.key) {
-          const ByKeyEntries& by_key_entries = cache_->second;
-          ABSL_DCHECK(!by_key_entries.empty())
-              << "Failed invariant of KeyedRecyclingPool: "
-                 "empty by_key_ value";
-          if (by_key_entries.front().object == nullptr) {
-            // Finish erasing the cached entry.
-            ABSL_DCHECK_EQ(by_key_entries.size(), 1u)
-                << "Failed invariant of KeyedRecyclingPool: "
-                   "nullptr object not at the end of by_key_ value";
-            by_key_.erase(cache_);
-            cache_ = by_key_.end();
-            continue;
-          }
-        }
-        // Schedule cleaning for the remaining entries.
-        deadline = by_age_entry.deadline;
-        break;
-      }
-      // Evict the oldest entry.
+    for (;;) {
       const typename ByKey::iterator by_key_iter =
-          by_key_.find(by_age_entry.key);
-      ABSL_DCHECK(by_key_iter != by_key_.end())
-          << "Failed invariant of KeyedRecyclingPool: "
-             "a key from by_age_ absent in by_key_";
+          FindNextExpired(now, deadline);
+      if (by_key_iter == by_key_.end()) break;
+      // Evict the oldest entry.
       ByKeyEntries& by_key_entries = by_key_iter->second;
-      ABSL_DCHECK(!by_key_entries.empty())
-          << "Failed invariant of KeyedRecyclingPool: "
-             "empty by_key_ value";
-      if (by_key_entries.front().object == nullptr) {
-        // Finish erasing the cached entry.
-        ABSL_DCHECK(cache_ == by_key_iter)
-            << "Failed invariant of KeyedRecyclingPool: "
-               "nullptr object not pointed to by cache_";
-        ABSL_DCHECK(cache_->first == by_age_entry.key)
-            << "Failed invariant of KeyedRecyclingPool: "
-               "nullptr object not pointed to by cache_";
-        ABSL_DCHECK_EQ(by_key_entries.size(), 1u)
-            << "Failed invariant of KeyedRecyclingPool: "
-               "nullptr object not at the end of by_key_ value";
-        by_key_.erase(by_key_iter);
-        cache_ = by_key_.end();
-        continue;
-      }
       evicted.push_back(std::move(by_key_entries.front().object));
       by_key_entries.pop_front();
       if (by_key_entries.empty()) by_key_.erase(by_key_iter);
+      by_age_.pop_front();
     }
   }
   // Schedule cleaning and destroy `evicted` after releasing `mutex_`.
   cleaner_.Schedule(deadline);
+}
+
+template <typename T, typename Key, typename Deleter, typename ShouldRecycle>
+typename KeyedRecyclingPool<T, Key, Deleter, ShouldRecycle>::ByKey::iterator
+KeyedRecyclingPool<T, Key, Deleter, ShouldRecycle>::FindNextExpired(
+    absl::Time now, absl::Time& deadline) {
+  if (cache_ != by_key_.end()) {
+    const ByKeyEntries& by_key_entries = cache_->second;
+    ABSL_DCHECK(!by_key_entries.empty())
+        << "Failed invariant of KeyedRecyclingPool: "
+           "empty by_key_ value";
+    ABSL_DCHECK(by_key_entries.back().object == nullptr)
+        << "Failed invariant of KeyedRecyclingPool: "
+           "non-nullptr object pointed to by cache_";
+    ABSL_DCHECK(!by_age_.empty()) << "Failed invariant of KeyedRecyclingPool: "
+                                     "non-empty by_key_ with empty by_age_";
+    if (by_key_entries.back().by_age_iter == by_age_.begin()) {
+      // Finish erasing the cached entry.
+      ABSL_DCHECK_EQ(by_key_entries.size(), 1u)
+          << "Failed invariant of KeyedRecyclingPool: "
+             "by_key_ value not ordered by age";
+      by_key_.erase(cache_);
+      cache_ = by_key_.end();
+      by_age_.pop_front();
+    }
+  }
+  if (by_age_.empty()) {
+    // Everything evicted, no need to schedule cleaning.
+    deadline = absl::InfiniteFuture();
+    return by_key_.end();
+  }
+  const ByAgeEntry& by_age_entry = by_age_.front();
+  if (by_age_entry.deadline > now) {
+    // Schedule cleaning for the remaining entries.
+    deadline = by_age_entry.deadline;
+    return by_key_.end();
+  }
+  const typename ByKey::iterator by_key_iter = by_key_.find(by_age_entry.key);
+  ABSL_DCHECK(by_key_iter != by_key_.end())
+      << "Failed invariant of KeyedRecyclingPool: "
+         "a key from by_age_ absent in by_key_";
+  const ByKeyEntries& by_key_entries = by_key_iter->second;
+  ABSL_DCHECK(!by_key_entries.empty())
+      << "Failed invariant of KeyedRecyclingPool: "
+         "empty by_key_ value";
+  ABSL_DCHECK(by_key_entries.front().object != nullptr)
+      << "Failed invariant of KeyedRecyclingPool: "
+         "nullptr object not pointed to by cache_";
+  return by_key_iter;
 }
 
 }  // namespace riegeli

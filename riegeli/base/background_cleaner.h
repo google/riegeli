@@ -29,9 +29,27 @@ class BackgroundCleaner {
   // Interface for objects cleaned by `BackgroundCleaner`.
   class Client {
    protected:
-    friend class BackgroundCleaner;  // For `Clean()`.
+    friend class BackgroundCleaner;  // For `Clean()` and `TryCleanFast()`.
 
     virtual ~Client();
+
+    // Optional fast path of `Clean()` that `BackgroundCleaner` may call before
+    // `Clean()`.
+    //
+    // It must be lightweight and non-blocking, so it can be run in contexts
+    // requiring those properties (for example on a timer callback thread,
+    // avoiding dispatch to a worker thread). Returning `true` indicates
+    // cleaning is complete (for example when nothing has expired yet and the
+    // next cleaning has been scheduled if needed), skipping `Clean()`.
+    // Returning `false` falls back to `Clean()`.
+    //
+    // `TryCleanFast()` is not guaranteed to be called: when already running on
+    // a background worker thread, `BackgroundCleaner` calls `Clean()` directly,
+    // so `Clean()` must handle all cases on its own.
+    //
+    // `now` is passed as a parameter so that there is no need to call
+    // `absl::Now()` again if that time is needed to decide what to clean.
+    virtual bool TryCleanFast(absl::Time /*now*/) { return false; }
 
     // Called from a background thread when a scheduled deadline arrives.
     //
@@ -50,7 +68,8 @@ class BackgroundCleaner {
   BackgroundCleaner& operator=(const BackgroundCleaner&) = delete;
 
   // Calls `Cancel()`. Call `Cancel()` earlier if state used by
-  // `Client::Clean()` would be destroyed before the `BackgroundCleaner`.
+  // `Client::Clean()` or `Client::TryCleanFast()` would be destroyed before the
+  // `BackgroundCleaner`.
   ~BackgroundCleaner() { Cancel(); }
 
   // Schedules cleaning at `deadline`.
@@ -69,7 +88,7 @@ class BackgroundCleaner {
   //
   // This might block if cleaning is running or will run soon, so this must not
   // be called under a mutex needed for cleaning, nor from inside
-  // `Client::Clean()`.
+  // `Client::Clean()` or `Client::TryCleanFast()`.
   //
   // Thread safe with respect to `Schedule()` and other `Cancel()` calls.
   void Cancel();
