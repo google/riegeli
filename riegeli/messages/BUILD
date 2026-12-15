@@ -102,7 +102,6 @@ cc_library(
     ],
 )
 
-# TODO: Move to riegeli/chunk_encoding.
 cc_library(
     name = "message_wire_format",
     hdrs = ["message_wire_format.h"],
