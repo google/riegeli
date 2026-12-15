@@ -92,6 +92,62 @@ void ClearEncodedTags(std::vector<uint32_t>& encoded_tags) {
 // proto parser. This can happen for binary strings in proto. However, we need
 // to produce exactly the same bytes in the output so we reject message encoded
 // in non-canonical way.
+// Fast path of `IsProtoMessage()` for contiguous buffers, avoiding per-field
+// `Reader` virtual/state overhead and subsequent `Seek()` calls.
+bool IsProtoMessageBuffer(const char* ptr, const char* limit) {
+  std::vector<int> started_groups;
+  while (ptr < limit) {
+    uint32_t tag;
+    const size_t tag_length =
+        ReadCanonicalVarint32(ptr, static_cast<size_t>(limit - ptr), tag);
+    if (tag_length == 0) return false;
+    ptr += tag_length;
+    const int field_number = GetTagFieldNumber(tag);
+    if (field_number == 0) return false;
+    switch (GetTagWireType(tag)) {
+      case WireType::kVarint: {
+        const size_t varint_length =
+            SkipCanonicalVarint64(ptr, static_cast<size_t>(limit - ptr));
+        if (varint_length == 0) return false;
+        ptr += varint_length;
+        continue;
+      }
+      case WireType::kFixed32:
+        if (static_cast<size_t>(limit - ptr) < sizeof(uint32_t)) return false;
+        ptr += sizeof(uint32_t);
+        continue;
+      case WireType::kFixed64:
+        if (static_cast<size_t>(limit - ptr) < sizeof(uint64_t)) return false;
+        ptr += sizeof(uint64_t);
+        continue;
+      case WireType::kLengthDelimited: {
+        uint32_t length;
+        const size_t length_size = ReadCanonicalVarint32(
+            ptr, static_cast<size_t>(limit - ptr), length);
+        if (length_size == 0) return false;
+        ptr += length_size;
+        if (static_cast<size_t>(limit - ptr) < length) return false;
+        ptr += length;
+        continue;
+      }
+      case WireType::kStartGroup:
+        started_groups.push_back(field_number);
+        continue;
+      case WireType::kEndGroup:
+        if (started_groups.empty() || started_groups.back() != field_number) {
+          return false;
+        }
+        started_groups.pop_back();
+        continue;
+      case WireType::kInvalid6:
+      case WireType::kInvalid7:
+        return false;
+    }
+    ABSL_UNREACHABLE();
+  }
+  return started_groups.empty();
+}
+
 bool IsProtoMessage(Reader& record) {
   // We validate that all started proto groups are closed with endgroup tag.
   std::vector<int> started_groups;
@@ -289,9 +345,14 @@ inline bool TransposeEncoder::AddRecordInternal(Reader& record) {
   }
   ++num_records_;
   decoded_data_size_ += IntCast<uint64_t>(*size);
-  const bool is_proto = IsProtoMessage(record);
-  const bool seek_ok = record.Seek(pos_before);
-  ABSL_DCHECK(seek_ok) << record.status();
+  bool is_proto;
+  if (ABSL_PREDICT_TRUE(record.available() >= *size)) {
+    is_proto = IsProtoMessageBuffer(record.cursor(), record.cursor() + *size);
+  } else {
+    is_proto = IsProtoMessage(record);
+    const bool seek_ok = record.Seek(pos_before);
+    ABSL_DCHECK(seek_ok) << record.status();
+  }
   if (is_proto) {
     encoded_tags_.push_back(GetPosInTagsList(
         GetNode(NodeId(chunk_encoding_internal::MessageId::kStartOfMessage, 0)),
@@ -413,33 +474,48 @@ inline bool TransposeEncoder::AddMessage(Reader& record) {
           ABSL_DCHECK(read_length_ok)
               << "Invalid length: " << limited_record.status();
           const Position value_pos = limited_record.pos();
-          const Position parent_max_record_pos = limited_record.max_pos();
-          limited_record.set_max_length(length);
           // Non-toplevel empty strings are treated as strings, not messages.
           // They have a simpler encoding this way (one node instead of two).
           if (length > 0 &&
               ABSL_PREDICT_TRUE(message_stack_.size() + group_stack_.size() <
-                                kMaxRecursionDepth) &&
-              IsProtoMessage(limited_record)) {
-            encoded_tags_.push_back(
-                GetPosInTagsList(node, chunk_encoding_internal::Subtype::
-                                           kLengthDelimitedStartOfSubmessage));
-            const bool seek_ok = limited_record.Seek(value_pos);
-            ABSL_DCHECK(seek_ok) << limited_record.status();
-            const uint32_t end_of_submessage_pos =
-                GetPosInTagsList(node, chunk_encoding_internal::Subtype::
-                                           kLengthDelimitedEndOfSubmessage);
+                                kMaxRecursionDepth)) {
+            const Position parent_max_record_pos = limited_record.max_pos();
+            bool is_submessage;
+            if (ABSL_PREDICT_TRUE(limited_record.available() >= length)) {
+              is_submessage = IsProtoMessageBuffer(
+                  limited_record.cursor(), limited_record.cursor() + length);
+              if (is_submessage) {
+                limited_record.set_max_length(length);
+              }
+            } else {
+              limited_record.set_max_length(length);
+              is_submessage = IsProtoMessage(limited_record);
+              if (is_submessage) {
+                const bool seek_ok = limited_record.Seek(value_pos);
+                ABSL_DCHECK(seek_ok) << limited_record.status();
+              } else {
+                limited_record.set_max_pos(parent_max_record_pos);
+              }
+            }
+            if (is_submessage) {
+              encoded_tags_.push_back(GetPosInTagsList(
+                  node, chunk_encoding_internal::Subtype::
+                            kLengthDelimitedStartOfSubmessage));
+              const uint32_t end_of_submessage_pos =
+                  GetPosInTagsList(node, chunk_encoding_internal::Subtype::
+                                             kLengthDelimitedEndOfSubmessage);
 #if __cpp_aggregate_paren_init
-            message_stack_.emplace_back(end_of_submessage_pos,
-                                        parent_message_id,
-                                        IntCast<size_t>(parent_max_record_pos));
+              message_stack_.emplace_back(
+                  end_of_submessage_pos, parent_message_id,
+                  IntCast<size_t>(parent_max_record_pos));
 #else
-            message_stack_.push_back(
-                MessageFrame{end_of_submessage_pos, parent_message_id,
-                             IntCast<size_t>(parent_max_record_pos)});
+              message_stack_.push_back(
+                  MessageFrame{end_of_submessage_pos, parent_message_id,
+                               IntCast<size_t>(parent_max_record_pos)});
 #endif
-            parent_message_id = node->second.message_id;
-            continue;
+              parent_message_id = node->second.message_id;
+              continue;
+            }
           }
           encoded_tags_.push_back(GetPosInTagsList(
               node, chunk_encoding_internal::Subtype::kLengthDelimitedString));
@@ -450,7 +526,6 @@ inline bool TransposeEncoder::AddMessage(Reader& record) {
                   IntCast<size_t>(value_pos - length_pos) + length, *buffer))) {
             return Fail(buffer->status());
           }
-          limited_record.set_max_pos(parent_max_record_pos);
         } break;
         case WireType::kStartGroup: {
           encoded_tags_.push_back(GetPosInTagsList(
