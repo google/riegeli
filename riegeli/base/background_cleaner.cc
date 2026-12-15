@@ -14,6 +14,8 @@
 
 #include "riegeli/base/background_cleaner.h"
 
+#include <stdint.h>
+
 #include <algorithm>
 #include <atomic>
 #include <utility>
@@ -72,7 +74,8 @@ class BackgroundCleaner::Impl {
       InsertBefore(pos, entry);
     }
     entry->deadline = deadline;
-    entry->active.store(true, std::memory_order_release);
+    entry->deadline_ns.store(DeadlineToUpperBoundNanos(deadline),
+                             std::memory_order_release);
 
     if (head_.next != entry || current_entry_ != nullptr) return;
     ScheduleTimer();
@@ -84,10 +87,11 @@ class BackgroundCleaner::Impl {
     if (entry->deadline != absl::InfiniteFuture()) {
       Unlink(entry);
       entry->deadline = absl::InfiniteFuture();
-      entry->active.store(false, std::memory_order_release);
+      entry->deadline_ns.store(Entry::kIdle, std::memory_order_release);
     }
-    ABSL_DCHECK(!entry->active.load(std::memory_order_relaxed))
-        << "Failed invariant of BackgroundCleaner: idle entry marked active";
+    ABSL_DCHECK_EQ(entry->deadline_ns.load(std::memory_order_relaxed),
+                   Entry::kIdle)
+        << "Failed invariant of BackgroundCleaner: idle entry not kIdle";
   }
 
  private:
@@ -107,9 +111,7 @@ class BackgroundCleaner::Impl {
         return nullptr;
       }
       Entry* const entry = head_.next;
-      Unlink(entry);
-      entry->deadline = absl::InfiniteFuture();
-      current_entry_ = entry;
+      StartCleaning(entry);
       return entry->client;
     };
 
@@ -157,9 +159,7 @@ class BackgroundCleaner::Impl {
       }
       Entry* const entry = head_.next;
       client = entry->client;
-      Unlink(entry);
-      entry->deadline = absl::InfiniteFuture();
-      current_entry_ = entry;
+      StartCleaning(entry);
     }
   }
 
@@ -207,13 +207,31 @@ class BackgroundCleaner::Impl {
     scheduled_timers_.erase(iter);
   }
 
+  // Invariant under `mutex_` for every `Entry`:
+  //  * Pending (`deadline != absl::InfiniteFuture()`): linked in `head_` and
+  //    `deadline_ns == DeadlineToUpperBoundNanos(deadline)`.
+  //  * Cleaning (`current_entry_ == entry` and
+  //    `deadline == absl::InfiniteFuture()`): unlinked and
+  //    `deadline_ns == Entry::kActiveNoFastPath`.
+  //  * Idle (neither): unlinked and `deadline_ns == Entry::kIdle`.
+  void StartCleaning(Entry* entry) ABSL_EXCLUSIVE_LOCKS_REQUIRED(mutex_) {
+    ABSL_DCHECK(current_entry_ == nullptr)
+        << "Failed precondition of BackgroundCleaner::Impl::StartCleaning(): "
+           "entry already being cleaned";
+    Unlink(entry);
+    entry->deadline = absl::InfiniteFuture();
+    entry->deadline_ns.store(Entry::kActiveNoFastPath,
+                             std::memory_order_release);
+    current_entry_ = entry;
+  }
+
   void FinishCleaning() ABSL_EXCLUSIVE_LOCKS_REQUIRED(mutex_) {
     ABSL_DCHECK(current_entry_ != nullptr)
         << "Failed precondition of BackgroundCleaner::Impl::FinishCleaning(): "
            "no entry being cleaned";
     Entry* const entry = std::exchange(current_entry_, nullptr);
     if (entry->deadline == absl::InfiniteFuture()) {
-      entry->active.store(false, std::memory_order_release);
+      entry->deadline_ns.store(Entry::kIdle, std::memory_order_release);
     }
   }
 
@@ -244,6 +262,16 @@ class BackgroundCleaner::Impl {
     entry->next->prev = entry->prev;
     entry->prev = nullptr;
     entry->next = nullptr;
+  }
+
+  static int64_t DeadlineToUpperBoundNanos(absl::Time deadline) {
+    if (deadline >= absl::FromUnixNanos(Entry::kActiveNoFastPath)) {
+      return Entry::kActiveNoFastPath;
+    }
+    const int64_t ns = absl::ToUnixNanos(deadline);
+    // `ToUnixNanos()` floors to 1 ns while `absl::Time` has 0.25 ns precision,
+    // so round up if `deadline` has a sub-nanosecond fraction.
+    return absl::FromUnixNanos(ns) < deadline ? ns + 1 : ns;
   }
 
   absl::Mutex mutex_;
