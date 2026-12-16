@@ -100,28 +100,13 @@ class BackgroundCleaner::Impl {
   // `RunTimerCleaning()`.
   void TimerCallback(absl::Time deadline) ABSL_LOCKS_EXCLUDED(mutex_) {
     absl::Time now;
-    const auto take_next =
-        [this, &now]() ABSL_EXCLUSIVE_LOCKS_REQUIRED(mutex_) -> Client* {
-      if (head_.next == &head_) return nullptr;
-      if (head_.next->deadline > now) {
-        // An earlier entry was cancelled or finished fast cleaning, the timer
-        // fired slightly early, or the deadline was clamped to
-        // `kMaxTimerDelay`. Arm a timer if no earlier one is already scheduled.
-        ScheduleTimer(now);
-        return nullptr;
-      }
-      Entry* const entry = head_.next;
-      StartCleaning(entry);
-      return entry->client;
-    };
-
     Client* client = nullptr;
     {
       absl::MutexLock lock(mutex_);
       EraseScheduledTimer(deadline);
       if (current_entry_ == nullptr && head_.next != &head_) {
         now = absl::Now();
-        client = take_next();
+        client = TakeNextDueClient(now);
       }
     }
     while (client != nullptr) {
@@ -135,7 +120,7 @@ class BackgroundCleaner::Impl {
       }
       absl::MutexLock lock(mutex_);
       FinishCleaning();
-      client = take_next();
+      client = TakeNextDueClient(now);
     }
   }
 
@@ -147,20 +132,32 @@ class BackgroundCleaner::Impl {
   void RunTimerCleaning() ABSL_LOCKS_EXCLUDED(mutex_) {
     Client* client = current_client_;
     absl::Time now = current_now_;
-    for (;;) {
+    do {
       client->Clean(now);
       absl::MutexLock lock(mutex_);
       FinishCleaning();
       if (head_.next == &head_) return;
       now = absl::Now();
-      if (head_.next->deadline > now) {
-        ScheduleTimer(now);
-        return;
-      }
-      Entry* const entry = head_.next;
-      client = entry->client;
-      StartCleaning(entry);
+      client = TakeNextDueClient(now);
+    } while (client != nullptr);
+  }
+
+  // If the earliest pending entry is due at `now`, starts cleaning it and
+  // returns its `Client`. Otherwise arms a timer if any pending entry remains
+  // and returns `nullptr`.
+  Client* TakeNextDueClient(absl::Time now)
+      ABSL_EXCLUSIVE_LOCKS_REQUIRED(mutex_) {
+    if (head_.next == &head_) return nullptr;
+    if (head_.next->deadline > now) {
+      // An earlier entry was cancelled or finished cleaning, the timer fired
+      // slightly early, or the deadline was clamped to `kMaxTimerDelay`. Arm a
+      // timer if no earlier one is already scheduled.
+      ScheduleTimer(now);
+      return nullptr;
     }
+    Entry* const entry = head_.next;
+    StartCleaning(entry);
+    return entry->client;
   }
 
   // If a new timer is needed for the earliest pending entry, records its
