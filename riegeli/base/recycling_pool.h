@@ -22,6 +22,7 @@
 #include <limits>
 #include <list>
 #include <memory>
+#include <optional>
 #include <type_traits>
 #include <utility>
 #include <vector>
@@ -43,33 +44,65 @@
 
 namespace riegeli {
 
+namespace recycling_pool_internal {
+class RecyclingPoolOptionsKey;
+}  // namespace recycling_pool_internal
+
 // Options for `RecyclingPool` and `KeyedRecyclingPool`.
 class RecyclingPoolOptions {
  public:
-  RecyclingPoolOptions() noexcept {}
+  RecyclingPoolOptions() noexcept
+      : max_size_(uint32_t{kDefaultMaxSize}),
+        per_cpu_cache_(1),
+        has_max_size_(0),
+        has_per_cpu_cache_(0) {}
 
   RecyclingPoolOptions(const RecyclingPoolOptions& that) = default;
   RecyclingPoolOptions& operator=(const RecyclingPoolOptions& that) = default;
 
   // Maximum number of objects to keep in a pool.
   //
+  // If `std::nullopt`, the shared pool keeps up to `kDefaultMaxSize` (16)
+  // objects, and per-CPU caching is enabled unless `set_per_cpu_cache(false)`
+  // is called.
+  //
+  // If not `std::nullopt`, per-CPU caching is disabled unless
+  // `set_per_cpu_cache(true)` is called, so that all cached objects stay within
+  // `max_size()`.
+  //
   // 0 effectively disables the pool: objects are destroyed immediately.
   //
-  // Default: `kDefaultMaxSize` (16).
+  // Default: `std::nullopt`.
   static constexpr size_t kDefaultMaxSize = 16;
-  RecyclingPoolOptions& set_max_size(size_t max_size) &
+  RecyclingPoolOptions& set_max_size(std::optional<size_t> max_size) &
       ABSL_ATTRIBUTE_LIFETIME_BOUND {
-    max_size_ = SaturatingIntCast<uint32_t>(max_size);
+    if (max_size == std::nullopt) {
+      max_size_ = uint32_t{kDefaultMaxSize};
+      has_max_size_ = 0;
+      if (has_per_cpu_cache_ == 0) per_cpu_cache_ = 1;
+    } else {
+      max_size_ = UnsignedMin(*max_size, kMaxMaxSize);
+      has_max_size_ = 1;
+      if (has_per_cpu_cache_ == 0) per_cpu_cache_ = 0;
+    }
     return *this;
   }
-  RecyclingPoolOptions&& set_max_size(size_t max_size) &&
+  RecyclingPoolOptions&& set_max_size(std::optional<size_t> max_size) &&
       ABSL_ATTRIBUTE_LIFETIME_BOUND {
     return std::move(set_max_size(max_size));
   }
-  size_t max_size() const { return max_size_; }
+  std::optional<size_t> max_size() const {
+    if (has_max_size_ == 0) return std::nullopt;
+    return max_size_;
+  }
 
   // Maximum time for keeping an object in a pool. Objects idling for more than
   // this will be evicted in a background thread.
+  //
+  // For per-CPU cache slots, objects are evicted after `max_age() / 2` to
+  // `max_age()` of idleness, which avoids calling `absl::Now()` on
+  // steady-state recycling. Spilling an object from a per-CPU slot into the
+  // shared pool starts a fresh `max_age()` period there.
   //
   // `absl::InfiniteDuration()` disables time-based eviction.
   //
@@ -94,26 +127,71 @@ class RecyclingPoolOptions {
                : absl::Seconds(max_age_seconds_);
   }
 
+  // If `true`, the pool may additionally cache up to 1 idle object per active
+  // CPU (when `max_size() != 0` and `max_age() > absl::ZeroDuration()`),
+  // reducing mutex contention on the shared pool.
+  //
+  // If `false`, all cached objects stay in the shared pool.
+  //
+  // If `std::nullopt`, behaves as `true` when `max_size() == std::nullopt`,
+  // `false` otherwise.
+  //
+  // Per-CPU caching is currently not implemented in open sourced Riegeli,
+  // so this option currently has no effect.
+  //
+  // Default: `std::nullopt`.
+  RecyclingPoolOptions& set_per_cpu_cache(std::optional<bool> per_cpu_cache) &
+      ABSL_ATTRIBUTE_LIFETIME_BOUND {
+    if (per_cpu_cache == std::nullopt) {
+      per_cpu_cache_ = has_max_size_ == 0 ? 1 : 0;
+      has_per_cpu_cache_ = 0;
+    } else {
+      per_cpu_cache_ = *per_cpu_cache ? 1 : 0;
+      has_per_cpu_cache_ = 1;
+    }
+    return *this;
+  }
+  RecyclingPoolOptions&& set_per_cpu_cache(std::optional<bool> per_cpu_cache) &&
+      ABSL_ATTRIBUTE_LIFETIME_BOUND {
+    return std::move(set_per_cpu_cache(per_cpu_cache));
+  }
+  std::optional<bool> per_cpu_cache() const {
+    if (has_per_cpu_cache_ == 0) return std::nullopt;
+    return per_cpu_cache_ != 0;
+  }
+
  private:
-  // For `max_size_` and `max_age_seconds_`.
+  // For `max_size_`, `per_cpu_cache_`, and `max_age_seconds_`.
+  friend class recycling_pool_internal::RecyclingPoolOptionsKey;
+  // For `max_size_`, `per_cpu_cache_`, and `max_age_seconds_`.
   template <typename T, typename Deleter, typename ShouldRecycle>
   friend class RecyclingPool;
-  // For `max_size_` and `max_age_seconds_`.
+  // For `max_size_`, `per_cpu_cache_`, and `max_age_seconds_`.
   template <typename T, typename Key, typename Deleter, typename ShouldRecycle>
   friend class KeyedRecyclingPool;
 
+  static constexpr uint32_t kMaxMaxSize = (uint32_t{1} << 29) - 1;
   static constexpr uint32_t kDefaultMaxAgeSeconds =
       60;  // `AgeToSeconds(kDefaultMaxAge)`
 
   static uint32_t AgeToSeconds(absl::Duration age);  // Round up.
 
   bool is_default() const {
-    return max_size_ == uint32_t{kDefaultMaxSize} &&
+    return max_size_ == uint32_t{kDefaultMaxSize} && per_cpu_cache_ != 0 &&
            max_age_seconds_ == kDefaultMaxAgeSeconds;
   }
 
-  // Use `uint32_t` instead of `size_t` to reduce the object size.
-  uint32_t max_size_ = uint32_t{kDefaultMaxSize};
+  // Effective `max_size` (`kDefaultMaxSize` when `has_max_size_ == 0`).
+  // Use `uint32_t` bit-fields instead of `size_t` and separate `bool`s to
+  // keep the object size at 8 bytes across compilers (including MSVC).
+  uint32_t max_size_ : 29;
+  // Effective `per_cpu_cache` (`has_max_size_ == 0` when
+  // `has_per_cpu_cache_ == 0`).
+  uint32_t per_cpu_cache_ : 1;
+  // 0 means `max_size()` is `std::nullopt`, 1 means explicitly set.
+  uint32_t has_max_size_ : 1;
+  // 0 means `per_cpu_cache()` is `std::nullopt`, 1 means explicitly set.
+  uint32_t has_per_cpu_cache_ : 1;
   // Use `uint32_t` instead of `absl::Duration` to reduce the object size.
   // `std::numeric_limits<uint32_t>::max()` means `absl::InfiniteDuration()`.
   uint32_t max_age_seconds_ = kDefaultMaxAgeSeconds;
@@ -169,7 +247,7 @@ class RecyclingPool : private BackgroundCleaner::Client {
 
   explicit RecyclingPool(RecyclingPoolOptions options = RecyclingPoolOptions())
       : max_age_seconds_(options.max_age_seconds_),
-        ring_buffer_by_age_(options.max_size()) {}
+        ring_buffer_by_age_(options.max_size_) {}
 
   RecyclingPool(const RecyclingPool&) = delete;
   RecyclingPool& operator=(const RecyclingPool&) = delete;
@@ -232,8 +310,8 @@ class RecyclingPool : private BackgroundCleaner::Client {
   uint32_t ring_buffer_size_ ABSL_GUARDED_BY(mutex_) = 0;
   // `ABSL_GUARDED_BY(mutex_)` for elements but not for `size()`.
   std::vector<Entry> ring_buffer_by_age_;
-  // Declared last so that its destructor cancels cleaning before other members
-  // are destroyed.
+  // Declared after other shared-pool members so that its destructor cancels
+  // cleaning before they are destroyed.
   BackgroundCleaner cleaner_{this};
 };
 
@@ -368,6 +446,10 @@ class KeyedRecyclingPool : private BackgroundCleaner::Client {
   typename ByKey::iterator FindNextExpired(absl::Time now, absl::Time& deadline)
       ABSL_EXCLUSIVE_LOCKS_REQUIRED(mutex_);
 
+  // Inserts a non-null recyclable `object` into the shared pool.
+  void PutIntoSharedPool(const Key& key, RawHandle object)
+      ABSL_LOCKS_EXCLUDED(mutex_);
+
   uint32_t max_size_;
   uint32_t max_age_seconds_;
   absl::Mutex mutex_;
@@ -383,8 +465,8 @@ class KeyedRecyclingPool : private BackgroundCleaner::Client {
   // replaced with `nullptr` instead of erasing the corresponding entries,
   // to avoid allocating them again if a matching objects is put again.
   typename ByKey::iterator cache_ ABSL_GUARDED_BY(mutex_) = by_key_.end();
-  // Declared last so that its destructor cancels cleaning before other members
-  // are destroyed.
+  // Declared after other shared-pool members so that its destructor cancels
+  // cleaning before they are destroyed.
   BackgroundCleaner cleaner_{this};
 };
 
@@ -420,24 +502,36 @@ class RecyclerRepr {
   RecyclingPool* pool_ = nullptr;
 };
 
-struct RecyclingPoolOptionsKey : WithEqual<RecyclingPoolOptionsKey> {
-  explicit RecyclingPoolOptionsKey(uint32_t max_size, uint32_t max_age_seconds)
-      : max_size(max_size), max_age_seconds(max_age_seconds) {}
+class RecyclingPoolOptionsKey : public WithEqual<RecyclingPoolOptionsKey> {
+ public:
+  explicit RecyclingPoolOptionsKey(RecyclingPoolOptions options)
+      : key_(PackKey(options)) {}
 
   friend bool operator==(const RecyclingPoolOptionsKey& a,
                          const RecyclingPoolOptionsKey& b) {
-    return a.max_size == b.max_size && a.max_age_seconds == b.max_age_seconds;
+    return a.key_ == b.key_;
   }
 
   template <typename HashState>
   friend HashState AbslHashValue(HashState hash_state,
                                  const RecyclingPoolOptionsKey& self) {
-    return HashState::combine(std::move(hash_state), self.max_size,
-                              self.max_age_seconds);
+    return HashState::combine(std::move(hash_state), self.key_);
   }
 
-  uint32_t max_size;
-  uint32_t max_age_seconds;
+ private:
+  static uint64_t PackKey(RecyclingPoolOptions options) {
+    // Keep `per_cpu_cache_` at bit 29 to match `RecyclingPoolOptions` so the
+    // compiler folds packing into a mask of the 64-bit representation.
+    uint32_t low = options.max_size_ | (uint32_t{options.per_cpu_cache_} << 29);
+    if (options.max_size_ == 0 || options.max_age_seconds_ == 0) {
+      // Per-CPU caching is inactive when `max_size == 0` or `max_age == 0`.
+      low &= ~(uint32_t{1} << 29);
+    }
+    return (uint64_t{options.max_age_seconds_} << 32) | low;
+  }
+
+  // Bit-packed `(max_age_seconds << 32) | (per_cpu_cache << 29) | max_size`.
+  uint64_t key_;
 };
 
 }  // namespace recycling_pool_internal
@@ -483,7 +577,7 @@ RecyclingPool<T, Deleter, ShouldRecycle>::global(RecyclingPoolOptions options) {
       std::pair<const recycling_pool_internal::RecyclingPoolOptionsKey,
                 RecyclingPool>* cached = cache_.load(std::memory_order_acquire);
       const recycling_pool_internal::RecyclingPoolOptionsKey options_key(
-          options.max_size_, options.max_age_seconds_);
+          options);
       if (ABSL_PREDICT_FALSE(cached == nullptr ||
                              cached->first != options_key)) {
         absl::MutexLock lock(mutex_);
@@ -696,7 +790,7 @@ KeyedRecyclingPool<T, Key, Deleter, ShouldRecycle>::global(
                 KeyedRecyclingPool>* cached =
           cache_.load(std::memory_order_acquire);
       const recycling_pool_internal::RecyclingPoolOptionsKey options_key(
-          options.max_size_, options.max_age_seconds_);
+          options);
       if (ABSL_PREDICT_FALSE(cached == nullptr ||
                              cached->first != options_key)) {
         absl::MutexLock lock(mutex_);
@@ -809,6 +903,18 @@ void KeyedRecyclingPool<T, Key, Deleter, ShouldRecycle>::RawPut(
       ABSL_PREDICT_FALSE(!ShouldRecycle()(object.get()))) {
     return;
   }
+  PutIntoSharedPool(key, std::move(object));
+}
+
+template <typename T, typename Key, typename Deleter, typename ShouldRecycle>
+void KeyedRecyclingPool<T, Key, Deleter, ShouldRecycle>::PutIntoSharedPool(
+    const Key& key, RawHandle object) {
+  ABSL_DCHECK_GT(max_size_, 0u)
+      << "Failed precondition of KeyedRecyclingPool::PutIntoSharedPool(): "
+         "zero max_size";
+  ABSL_DCHECK(object != nullptr)
+      << "Failed precondition of KeyedRecyclingPool::PutIntoSharedPool(): "
+         "null object";
   RawHandle evicted;
   absl::Time deadline = absl::InfiniteFuture();
   {
