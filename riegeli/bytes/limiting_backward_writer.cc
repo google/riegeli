@@ -117,9 +117,9 @@ absl::Status LimitingBackwardWriterBase::AnnotateStatusImpl(
   // Fully delegate annotations to `*DestWriter()`.
   if (is_open()) {
     BackwardWriter& dest = *DestWriter();
-    const bool sync_buffer_ok = SyncBuffer(dest);
+    if (start() != nullptr) SyncBuffer(dest);
     status = dest.AnnotateStatus(std::move(status));
-    if (ABSL_PREDICT_TRUE(sync_buffer_ok)) MakeBuffer(dest);
+    if (ok()) MakeBuffer(dest);
   }
   return status;
 }

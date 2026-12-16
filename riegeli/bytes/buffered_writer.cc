@@ -47,6 +47,11 @@ void BufferedWriter::Done() {
   buffer_ = Buffer();
 }
 
+void BufferedWriter::OnFail() {
+  Writer::OnFail();
+  written_ = 0;
+}
+
 void BufferedWriter::DoneBehindBuffer(absl::string_view src) {
   ABSL_DCHECK_EQ(start_to_limit(), 0u)
       << "Failed precondition of BufferedWriter::DoneBehindBuffer(): "

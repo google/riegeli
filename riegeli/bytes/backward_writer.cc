@@ -69,7 +69,7 @@ inline bool WriteSigned(T src, BackwardWriter& dest) {
 
 }  // namespace
 
-void BackwardWriter::OnFail() { set_buffer(start()); }
+void BackwardWriter::OnFail() { set_buffer(); }
 
 absl::Status BackwardWriter::AnnotateStatusImpl(absl::Status status) {
   if (is_open()) return Annotate(status, absl::StrCat("at byte ", pos()));

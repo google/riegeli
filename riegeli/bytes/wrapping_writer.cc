@@ -46,9 +46,9 @@ absl::Status WrappingWriterBase::AnnotateStatusImpl(absl::Status status) {
   // Fully delegate annotations to `*DestWriter()`.
   if (is_open()) {
     Writer& dest = *DestWriter();
-    SyncBuffer(dest);
+    if (start() != nullptr) SyncBuffer(dest);
     status = dest.AnnotateStatus(std::move(status));
-    MakeBuffer(dest);
+    if (ok()) MakeBuffer(dest);
   }
   return status;
 }

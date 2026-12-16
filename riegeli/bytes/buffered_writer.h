@@ -58,6 +58,7 @@ class BufferedWriter : public Writer {
   void Reset(BufferOptions buffer_options = BufferOptions());
 
   void Done() override;
+  void OnFail() override;
 
   // Returns or updates the options passed to the constructor.
   BufferOptions buffer_options() const {

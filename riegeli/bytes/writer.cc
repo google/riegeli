@@ -66,7 +66,7 @@ inline bool WriteSigned(T src, Writer& dest) {
 
 }  // namespace
 
-void Writer::OnFail() { set_buffer(start()); }
+void Writer::OnFail() { set_buffer(); }
 
 absl::Status Writer::AnnotateStatusImpl(absl::Status status) {
   if (is_open()) return Annotate(status, absl::StrCat("at byte ", pos()));

@@ -59,9 +59,9 @@ absl::Status PositionShiftingWriterBase::AnnotateStatusImpl(
     absl::Status status) {
   if (is_open()) {
     Writer& dest = *DestWriter();
-    SyncBuffer(dest);
+    if (start() != nullptr) SyncBuffer(dest);
     status = dest.AnnotateStatus(std::move(status));
-    MakeBuffer(dest);
+    if (ok()) MakeBuffer(dest);
   }
   // The status might have been annotated by `dest` with the original position.
   // Clarify that the current position is the relative position instead of
