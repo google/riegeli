@@ -19,6 +19,8 @@
 //  * `ZSTD_FRAMEHEADERSIZE_MAX`
 //  * `ZSTD_f_zstd1`
 //  * `ZSTD_d_stableOutBuffer`
+//  * `ZSTD_d_forceIgnoreChecksum`
+//  * `ZSTD_d_ignoreChecksum`
 //  * `ZSTD_skippableFrame`
 //  * `ZSTD_frameHeader`
 //  * `ZSTD_getFrameHeader()`
@@ -118,6 +120,16 @@ inline void ZstdReaderBase::InitializeDecompressor(Reader& src) {
   if (ABSL_PREDICT_FALSE(decompressor_ == nullptr)) {
     Fail(absl::InternalError("ZSTD_createDCtx() failed"));
     return;
+  }
+  if (ignore_checksum_) {
+    const size_t result = ZSTD_DCtx_setParameter(
+        decompressor_.get(), ZSTD_d_forceIgnoreChecksum, ZSTD_d_ignoreChecksum);
+    if (ABSL_PREDICT_FALSE(ZSTD_isError(result))) {
+      Fail(absl::InternalError(absl::StrCat(
+          "ZSTD_DCtx_setParameter(ZSTD_d_forceIgnoreChecksum) failed: ",
+          ZSTD_getErrorName(result))));
+      return;
+    }
   }
   if (!dictionary_.empty()) {
     const ZSTD_DDict* const decompression_dictionary =
@@ -410,6 +422,7 @@ std::unique_ptr<Reader> ZstdReaderBase::NewReaderImpl(Position initial_pos) {
               .set_growing_source(growing_source_)
               .set_concatenate(concatenate_)
               .set_max_window_log(max_window_log_)
+              .set_ignore_checksum(ignore_checksum_)
               .set_dictionary(dictionary_)
               .set_buffer_options(buffer_options())
               .set_recycling_pool_options(recycling_pool_options_));
