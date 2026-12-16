@@ -233,9 +233,13 @@ class ZstdWriterBase : public BufferedWriter {
     //
     //  * Asks the destination for a flat buffer with the maximum possible
     //    compressed size, as long as the uncompressed size is known before
-    //    compression begins, e.g. via `Writer::PledgeWriteLength()`.
+    //    compression begins (e.g. via `Writer::PledgeWriteLength()` or when
+    //    all data fits in the buffer before `Close()`).
     //
-    // This makes compression slightly faster, but increases memory usage.
+    // This enables one-shot compression, which is faster and avoids allocating
+    // streaming output buffers in the compression context (which would remain
+    // cached in the `RecyclingPool`), at the cost of higher memory usage in
+    // the destination (and in the input buffer if flattened).
     //
     // Default: `false`.
     Options& set_reserve_max_size(bool reserve_max_size) &
@@ -343,7 +347,8 @@ class ZstdWriterBase : public BufferedWriter {
   std::optional<Position> pledged_size_;
   bool reserve_max_size_ = false;
   // If `true`, compression has not started yet, so calling
-  // `ZSTD_CCtx_setParameter()` or `ZSTD_CCtx_setPledgedSrcSize()` is valid.
+  // `ZSTD_CCtx_setParameter()`, `ZSTD_CCtx_setPledgedSrcSize()`, or
+  // `ZSTD_compress2()` is valid.
   bool just_initialized_ = false;
   Position initial_compressed_pos_ = 0;
   RecyclingPoolOptions recycling_pool_options_;

@@ -18,6 +18,7 @@
 //  * `ZSTD_TARGETCBLOCKSIZE_MIN`
 //  * `ZSTD_TARGETCBLOCKSIZE_MAX`
 //  * `ZSTD_c_srcSizeHint`
+//  * `ZSTD_c_stableInBuffer`
 #define ZSTD_STATIC_LINKING_ONLY
 
 #include "riegeli/zstd/zstd_writer.h"
@@ -199,13 +200,6 @@ void ZstdWriterBase::PledgeWriteLengthImpl(Position pledged_length) {
         UnsignedMax(SaturatingIntCast<size_t>(end_pos), size_t{1})));
   }
   BufferedWriter::HintWriteLengthImpl(pledged_length);
-  if (!just_initialized_) return;
-  const size_t result = ZSTD_CCtx_setPledgedSrcSize(
-      compressor_.get(), IntCast<unsigned long long>(end_pos));
-  if (ABSL_PREDICT_FALSE(ZSTD_isError(result))) {
-    Fail(absl::InternalError(absl::StrCat(
-        "ZSTD_CCtx_setPledgedSrcSize() failed: ", ZSTD_getErrorName(result))));
-  }
 }
 
 void ZstdWriterBase::HintWriteLengthImpl(Position hinted_length) {
@@ -248,10 +242,6 @@ inline bool ZstdWriterBase::WriteInternal(absl::string_view src, Writer& dest,
       // Notify `compressor_` that this is the last fragment. This enables
       // optimizations (compressing directly to a long enough output buffer).
       end_op = ZSTD_e_end;
-      if (reserve_max_size_ && start_pos() == 0) {
-        // Ensure that the output buffer is actually long enough.
-        dest.Push(ZSTD_compressBound(*pledged_size_));
-      }
     }
     if (end_op == ZSTD_e_end) {
       if (ABSL_PREDICT_FALSE(next_pos != *pledged_size_)) {
@@ -261,7 +251,54 @@ inline bool ZstdWriterBase::WriteInternal(absl::string_view src, Writer& dest,
       }
     }
   }
-  just_initialized_ = false;
+  const bool first_write = std::exchange(just_initialized_, false);
+  if (first_write) {
+    if (end_op == ZSTD_e_end) {
+      const size_t max_compressed_size = ZSTD_compressBound(src.size());
+      if (reserve_max_size_) {
+        // Ensure that the output buffer is actually long enough.
+        if (ABSL_PREDICT_FALSE(!dest.Push(max_compressed_size))) {
+          return FailWithoutAnnotation(AnnotateOverDest(dest.status()));
+        }
+      }
+      if (dest.available() >= max_compressed_size) {
+        // One-shot compression, avoiding the overhead of streaming.
+        const size_t result =
+            ZSTD_compress2(compressor_.get(), dest.cursor(), dest.available(),
+                           src.data(), src.size());
+        if (ABSL_PREDICT_FALSE(ZSTD_isError(result))) {
+          return Fail(absl::InternalError(absl::StrCat(
+              "ZSTD_compress2() failed: ", ZSTD_getErrorName(result))));
+        }
+        dest.move_cursor(result);
+        move_start_pos(src.size());
+        compressor_.reset();
+        return true;
+      }
+#if ZSTD_VERSION_NUMBER >= 10407
+      // Promise that `src` stays stable for the whole streaming loop below,
+      // avoiding allocating and copying into an internal input buffer.
+      const size_t result =
+          ZSTD_CCtx_setParameter(compressor_.get(), ZSTD_c_stableInBuffer, 1);
+      if (ABSL_PREDICT_FALSE(ZSTD_isError(result))) {
+        return Fail(absl::InternalError(absl::StrCat(
+            "ZSTD_CCtx_setParameter(ZSTD_c_stableInBuffer) failed: ",
+            ZSTD_getErrorName(result))));
+      }
+#endif
+    } else if (pledged_size_ != std::nullopt) {
+      // Deferred from `PledgeWriteLengthImpl()` because single-pass compression
+      // (`ZSTD_compress2()` or `ZSTD_compressStream2()` with `ZSTD_e_end`)
+      // derives the pledged size from `src.size()` automatically.
+      const size_t result = ZSTD_CCtx_setPledgedSrcSize(
+          compressor_.get(), IntCast<unsigned long long>(*pledged_size_));
+      if (ABSL_PREDICT_FALSE(ZSTD_isError(result))) {
+        return Fail(absl::InternalError(
+            absl::StrCat("ZSTD_CCtx_setPledgedSrcSize() failed: ",
+                         ZSTD_getErrorName(result))));
+      }
+    }
+  }
   ZSTD_inBuffer input = {src.data(), src.size(), 0};
   for (;;) {
     ZSTD_outBuffer output = {dest.cursor(), dest.available(), 0};

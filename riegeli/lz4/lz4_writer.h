@@ -203,9 +203,17 @@ class Lz4WriterBase : public BufferedWriter {
     //    called before writing.
     //
     //  * Asks the destination for a flat buffer with the maximum possible
-    //    compressed size for each flat piece of uncompressed data.
+    //    compressed size for the whole frame (when the uncompressed size is
+    //    known before compression begins, e.g. via
+    //    `Writer::PledgeWriteLength()` or when all data fits in the buffer
+    //    before `Close()`), or for each flat piece of uncompressed data
+    //    otherwise.
     //
-    // This makes compression slightly faster, but increases memory usage.
+    // When all data is compressed in one step, this enables one-shot
+    // compression, which is faster and avoids allocating streaming buffers in
+    // the compression context (which would remain cached in the
+    // `RecyclingPool`), at the cost of higher memory usage in the destination
+    // (and in the input buffer if flattened).
     //
     // Default: `false`.
     Options& set_reserve_max_size(bool reserve_max_size) &
@@ -276,16 +284,19 @@ class Lz4WriterBase : public BufferedWriter {
                   std::optional<Position> pledged_size);
   ABSL_ATTRIBUTE_COLD absl::Status AnnotateOverDest(absl::Status status);
 
+  void DoneBehindBuffer(absl::string_view src) override;
   void Done() override;
   ABSL_ATTRIBUTE_COLD absl::Status AnnotateStatusImpl(
       absl::Status status) override;
   void PledgeWriteLengthImpl(Position pledged_length) override;
   void HintWriteLengthImpl(Position hinted_length) override;
   bool WriteInternal(absl::string_view src) override;
-  bool FlushImpl(FlushType flush_type) override;
+  bool FlushBehindBuffer(absl::string_view src, FlushType flush_type) override;
   Reader* ReadModeBehindBuffer(Position initial_pos) override;
 
  private:
+  enum class EndOp { kContinue, kFlush, kEnd };
+
   struct LZ4F_cctxDeleter {
     void operator()(LZ4F_cctx* ptr) const {
       const LZ4F_errorCode_t result = LZ4F_freeCompressionContext(ptr);
@@ -298,23 +309,21 @@ class Lz4WriterBase : public BufferedWriter {
   static constexpr Position kMaxPosition = std::numeric_limits<Position>::max();
 
   bool BeginCompression(Writer& dest);
+  bool WriteInternal(absl::string_view src, Writer& dest, EndOp end_op);
   bool DoneCompression(Writer& dest);
 
   Lz4Dictionary dictionary_;
   const LZ4F_CDict* compression_dictionary_ = nullptr;
   std::optional<Position> pledged_size_;
   bool reserve_max_size_ = false;
-  // If `true`, `LZ4F_compressBegin_usingCDict()` has not been called yet.
+  // If `true`, compression has not started yet, so updating `preferences_` or
+  // calling `LZ4F_compressFrame_usingCDict()` is valid.
   bool just_initialized_ = false;
   Position initial_compressed_pos_ = 0;
   LZ4F_preferences_t preferences_{};
   RecyclingPoolOptions recycling_pool_options_;
-  // If `ok()` but `compressor_ == nullptr` then `LZ4F_compressEnd()` was
-  // already called.
+  // If `ok()` but `compressor_ == nullptr`, the LZ4 frame was already ended.
   RecyclingPool<LZ4F_cctx, LZ4F_cctxDeleter>::Handle compressor_;
-  // `stable_src_` becomes `true` when all data remaining to compress are known
-  // to stay under their current addresses.
-  bool stable_src_ = false;
   // The amount of uncompressed data buffered in `LZ4F_cctx`. This allows to
   // reduce data copying by aligning source boundaries appropriately.
   size_t buffered_length_ = 0;
@@ -402,7 +411,6 @@ inline Lz4WriterBase::Lz4WriterBase(Lz4WriterBase&& that) noexcept
       preferences_(that.preferences_),
       recycling_pool_options_(that.recycling_pool_options_),
       compressor_(std::move(that.compressor_)),
-      stable_src_(that.stable_src_),
       buffered_length_(that.buffered_length_),
       associated_reader_(std::move(that.associated_reader_)) {}
 
@@ -417,7 +425,6 @@ inline Lz4WriterBase& Lz4WriterBase::operator=(Lz4WriterBase&& that) noexcept {
   preferences_ = that.preferences_;
   recycling_pool_options_ = that.recycling_pool_options_;
   compressor_ = std::move(that.compressor_);
-  stable_src_ = that.stable_src_;
   buffered_length_ = that.buffered_length_;
   associated_reader_ = std::move(that.associated_reader_);
   return *this;
@@ -435,7 +442,6 @@ inline void Lz4WriterBase::Reset(Closed) {
   compression_dictionary_ = nullptr;
   // Must be destroyed after `compressor_`.
   dictionary_ = Lz4Dictionary();
-  stable_src_ = false;
   buffered_length_ = 0;
   associated_reader_.Reset();
 }
@@ -455,7 +461,6 @@ inline void Lz4WriterBase::Reset(BufferOptions buffer_options,
   compression_dictionary_ = nullptr;
   // Must be destroyed after `compressor_`.
   dictionary_ = std::move(dictionary);
-  stable_src_ = false;
   buffered_length_ = 0;
   associated_reader_.Reset();
 }
