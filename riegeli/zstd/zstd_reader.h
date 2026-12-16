@@ -244,7 +244,8 @@ class ZstdReaderBase : public BufferedReader {
   // stream) at the current position. If the source does not grow, `Close()`
   // will fail.
   bool truncated_ = false;
-  // If `true`, calling `ZSTD_DCtx_setParameter()` is valid.
+  // If `true`, decompression has not started yet, so calling
+  // `ZSTD_DCtx_setParameter()` or `ZSTD_decompressDCtx()` is valid.
   bool just_initialized_ = false;
   // If `true`, the next frame's window size has not yet been checked against
   // `max_window_log_`.

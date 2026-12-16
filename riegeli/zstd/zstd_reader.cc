@@ -119,16 +119,6 @@ inline void ZstdReaderBase::InitializeDecompressor(Reader& src) {
     Fail(absl::InternalError("ZSTD_createDCtx() failed"));
     return;
   }
-  {
-    const size_t result = ZSTD_DCtx_setParameter(
-        decompressor_.get(), ZSTD_d_windowLogMax, max_window_log_);
-    if (ABSL_PREDICT_FALSE(ZSTD_isError(result))) {
-      Fail(absl::InternalError(
-          absl::StrCat("ZSTD_DCtx_setParameter(ZSTD_d_windowLogMax) failed: ",
-                       ZSTD_getErrorName(result))));
-      return;
-    }
-  }
   if (!dictionary_.empty()) {
     const ZSTD_DDict* const decompression_dictionary =
         dictionary_.PrepareDecompressionDictionary();
@@ -225,22 +215,63 @@ bool ZstdReaderBase::ReadInternal(size_t min_length, size_t max_length,
     // Try again in case the source has grown.
     set_exact_size(ZstdUncompressedSize(src));
   }
-  size_t effective_min_length = min_length;
-  if (just_initialized_ && !growing_source_ && exact_size() != std::nullopt &&
-      max_length >= *exact_size()) {
-    // Avoid a memory copy from an internal buffer of the Zstd engine to `dest`
-    // by promising to decompress all remaining data to `dest`.
-    const size_t result =
-        ZSTD_DCtx_setParameter(decompressor_.get(), ZSTD_d_stableOutBuffer, 1);
-    if (ABSL_PREDICT_FALSE(ZSTD_isError(result))) {
-      return Fail(absl::InternalError(absl::StrCat(
-          "ZSTD_DCtx_setParameter(ZSTD_d_stableOutBuffer) failed: ",
-          ZSTD_getErrorName(result))));
-    }
-    effective_min_length = std::numeric_limits<size_t>::max();
-  }
-  just_initialized_ = false;
   max_length = UnsignedMin(max_length, kMaxPosition - limit_pos());
+  size_t effective_min_length = min_length;
+  if (just_initialized_) {
+    just_initialized_ = false;
+    if (!growing_source_ && exact_size() != std::nullopt &&
+        max_length >= *exact_size()) {
+      if (ABSL_PREDICT_FALSE(check_window_size_) &&
+          ABSL_PREDICT_FALSE(!CheckWindowSize(src))) {
+        return false;
+      }
+      // If `check_window_size_` is still `true`, `GetFrameHeader()` failed
+      // (EOF, truncated, or invalid header); fall through to streaming.
+      if (ABSL_PREDICT_TRUE(!check_window_size_)) {
+        ABSL_DCHECK_GT(src.available(), 0u);
+        // Bound the input to a single frame because `ZSTD_decompressDCtx()`
+        // decompresses concatenated frames and skips trailing skippable frames
+        // in the same buffer (`exact_size()` is only set when `!concatenate_`).
+        const size_t compressed_size =
+            ZSTD_findFrameCompressedSize(src.cursor(), src.available());
+        if (ABSL_PREDICT_TRUE(!ZSTD_isError(compressed_size))) {
+          // One-shot decompression, avoiding the overhead of streaming.
+          const size_t result =
+              ZSTD_decompressDCtx(decompressor_.get(), dest, max_length,
+                                  src.cursor(), compressed_size);
+          if (ABSL_PREDICT_FALSE(ZSTD_isError(result))) {
+            return Fail(absl::InvalidArgumentError(absl::StrCat(
+                "ZSTD_decompressDCtx() failed: ", ZSTD_getErrorName(result))));
+          }
+          src.move_cursor(compressed_size);
+          decompressor_.reset();
+          move_limit_pos(result);
+          // Avoid `BufferedReader` allocating another buffer.
+          set_exact_size(limit_pos());
+          return result >= min_length;
+        }
+      }
+      // Avoid a memory copy from an internal buffer of the Zstd engine to
+      // `dest` by promising to decompress all remaining data to `dest`.
+      const size_t result = ZSTD_DCtx_setParameter(decompressor_.get(),
+                                                   ZSTD_d_stableOutBuffer, 1);
+      if (ABSL_PREDICT_FALSE(ZSTD_isError(result))) {
+        return Fail(absl::InternalError(absl::StrCat(
+            "ZSTD_DCtx_setParameter(ZSTD_d_stableOutBuffer) failed: ",
+            ZSTD_getErrorName(result))));
+      }
+      effective_min_length = std::numeric_limits<size_t>::max();
+    }
+    // Set `ZSTD_d_windowLogMax` only for streaming decompression;
+    // `ZSTD_decompressDCtx()` does not use it.
+    const size_t result = ZSTD_DCtx_setParameter(
+        decompressor_.get(), ZSTD_d_windowLogMax, max_window_log_);
+    if (ABSL_PREDICT_FALSE(ZSTD_isError(result))) {
+      return Fail(absl::InternalError(
+          absl::StrCat("ZSTD_DCtx_setParameter(ZSTD_d_windowLogMax) failed: ",
+                       ZSTD_getErrorName(result))));
+    }
+  }
   ZSTD_outBuffer output = {dest, max_length, 0};
   for (;;) {
     if (ABSL_PREDICT_FALSE(check_window_size_) &&
