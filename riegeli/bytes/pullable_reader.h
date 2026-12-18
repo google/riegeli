@@ -142,12 +142,12 @@ class PullableReader : public Reader {
     size_t original_start_to_cursor = 0;
   };
 
-  void SyncScratch();
-  void ClearScratch();
+  void SyncScratch(size_t max_size = 0);
+  void ClearScratch(size_t max_size = 0);
 
   // Stops using scratch and returns `true` if all remaining data in scratch
   // come from a single fragment of the original source.
-  bool ScratchEnds();
+  bool ScratchEnds(size_t max_size = 0);
 
   std::unique_ptr<Scratch> scratch_;
 
