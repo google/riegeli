@@ -126,7 +126,7 @@ class DependencyImpl<const absl::Cord*, CordIteratorSpan> {
 
  private:
   CordIteratorSpan span_;
-  const absl::Cord cord_;
+  absl::Cord cord_;
 };
 
 // Implementation details follow.
