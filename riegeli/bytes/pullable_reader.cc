@@ -66,7 +66,7 @@ void PullableReader::DoneBehindScratch() {
   SyncBehindScratch(SyncType::kFromObject);
 }
 
-inline void PullableReader::SyncScratch() {
+inline void PullableReader::SyncScratch(size_t max_size) {
   ABSL_DCHECK(scratch_used())
       << "Failed precondition of PullableReader::SyncScratch(): "
          "scratch not used";
@@ -76,23 +76,23 @@ inline void PullableReader::SyncScratch() {
   ABSL_DCHECK_EQ(start_to_limit(), scratch_->buffer.size())
       << "Failed invariant of PullableReader: "
          "scratch used but buffer pointers do not point to scratch";
-  ClearScratch();
+  ClearScratch(max_size);
 }
 
-inline void PullableReader::ClearScratch() {
-  scratch_->buffer.ClearAndShrink();
+inline void PullableReader::ClearScratch(size_t max_size) {
+  scratch_->buffer.ClearAndShrink(max_size);
   set_buffer(scratch_->original_start, scratch_->original_start_to_limit,
              scratch_->original_start_to_cursor);
   move_limit_pos(available());
 }
 
-inline bool PullableReader::ScratchEnds() {
+inline bool PullableReader::ScratchEnds(size_t max_size) {
   ABSL_DCHECK(scratch_used())
       << "Failed precondition of PullableReader::ScratchEnds(): "
          "scratch not used";
   const size_t available_length = available();
   if (scratch_->original_start_to_cursor >= available_length) {
-    SyncScratch();
+    SyncScratch(max_size);
     set_cursor(cursor() - available_length);
     return true;
   }
@@ -104,13 +104,26 @@ bool PullableReader::PullSlow(size_t min_length, size_t recommended_length) {
       << "Failed precondition of Reader::PullSlow(): "
          "enough data available, use Pull() instead";
   if (ABSL_PREDICT_TRUE(min_length == 1)) {
-    if (ABSL_PREDICT_FALSE(scratch_used())) {
-      SyncScratch();
-      if (available() > 0) return true;
+    if (ABSL_PREDICT_FALSE(scratch_ != nullptr)) {
+      if (ABSL_PREDICT_TRUE(!scratch_->buffer.empty())) {
+        SyncScratch();
+        if (available() > 0) return true;
+      } else {
+        scratch_->buffer.ClearAndShrink();
+      }
     }
     return PullBehindScratch(recommended_length);
   }
-  if (scratch_used() && ScratchEnds() && available() >= min_length) return true;
+  recommended_length = UnsignedMax(min_length, recommended_length);
+  if (ABSL_PREDICT_FALSE(scratch_ != nullptr)) {
+    if (ABSL_PREDICT_TRUE(!scratch_->buffer.empty())) {
+      if (ScratchEnds(recommended_length) && available() >= min_length) {
+        return true;
+      }
+    } else {
+      scratch_->buffer.ClearAndShrink(recommended_length);
+    }
+  }
   if (available() == 0) {
     ABSL_DCHECK(!scratch_used())
         << "Scratch should have ended but is still used";
@@ -120,7 +133,6 @@ bool PullableReader::PullSlow(size_t min_length, size_t recommended_length) {
     if (available() >= min_length) return true;
   }
   size_t remaining_min_length = min_length;
-  recommended_length = UnsignedMax(min_length, recommended_length);
   std::unique_ptr<Scratch> new_scratch;
   if (ABSL_PREDICT_FALSE(scratch_ == nullptr)) {
     new_scratch = std::make_unique<Scratch>();
@@ -142,7 +154,6 @@ bool PullableReader::PullSlow(size_t min_length, size_t recommended_length) {
       remaining_min_length, recommended_length);
   char* dest = flat_buffer.data();
   char* const min_limit = flat_buffer.data() + remaining_min_length;
-  char* const recommended_limit = flat_buffer.data() + recommended_length;
   char* const max_limit = flat_buffer.data() + flat_buffer.size();
   do {
     const size_t length =
@@ -155,7 +166,8 @@ bool PullableReader::PullSlow(size_t min_length, size_t recommended_length) {
       SyncScratch();
       if (available() > 0) continue;
     }
-  } while (PullBehindScratch(PtrDistance(dest, recommended_limit)));
+  } while (PullBehindScratch(recommended_length -
+                             PtrDistance(flat_buffer.data(), dest)));
   new_scratch->buffer.RemoveSuffix(PtrDistance(dest, max_limit));
   set_limit_pos(pos());
   new_scratch->original_start = start();
