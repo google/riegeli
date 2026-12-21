@@ -20,16 +20,25 @@
 
 #include "absl/base/nullability.h"
 #include "riegeli/base/arithmetic.h"
+#include "riegeli/base/estimated_allocated_size.h"
 
 ABSL_POINTERS_DEFAULT_NONNULL
 
 namespace riegeli::string_utils_internal {
 
 void ReserveAmortized(std::string& dest, size_t new_capacity) {
-  dest.reserve(dest.capacity() == std::string().capacity()
-                   ? new_capacity
-                   : UnsignedClamp(dest.capacity() + dest.capacity() / 2,
-                                   new_capacity, dest.max_size()));
+  const size_t old_capacity = dest.capacity();
+  const size_t max_size = dest.max_size();
+  size_t requested_capacity =
+      old_capacity == std::string().capacity()
+          ? new_capacity
+          : UnsignedClamp(old_capacity + old_capacity / 2, new_capacity,
+                          max_size);
+  if (requested_capacity < max_size) {
+    requested_capacity = UnsignedMin(
+        EstimatedAllocatedSize(requested_capacity + 1) - 1, max_size);
+  }
+  dest.reserve(requested_capacity);
 }
 
 }  // namespace riegeli::string_utils_internal

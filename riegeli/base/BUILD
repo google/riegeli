@@ -146,6 +146,7 @@ cc_library(
     visibility = ["//riegeli:__subpackages__"],
     deps = [
         ":arithmetic",
+        ":estimated_allocated_size",
         "@com_google_absl//absl/base:core_headers",
         "@com_google_absl//absl/base:nullability",
         "@com_google_absl//absl/strings:resize_and_overwrite",
