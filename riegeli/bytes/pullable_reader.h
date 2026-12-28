@@ -142,12 +142,19 @@ class PullableReader : public Reader {
     size_t original_start_to_cursor = 0;
   };
 
-  void SyncScratch();
-  void ClearScratch();
+  // Stops using scratch and restores the original buffer pointers.
+  //
+  // `max_size` is the expected size of upcoming scratch usage
+  //  - If the existing scratch capacity is not wasteful for `max_size`, the
+  //    buffer is kept empty for reuse by subsequent straddling pulls.
+  //  - Otherwise, the buffer is released; with the default `max_size = 0`, any
+  //    buffer larger than `kDefaultMinBlockSize` is released.
+  void SyncScratch(size_t max_size = 0);
+  void ClearScratch(size_t max_size = 0);
 
   // Stops using scratch and returns `true` if all remaining data in scratch
   // come from a single fragment of the original source.
-  bool ScratchEnds();
+  bool ScratchEnds(size_t max_size = 0);
 
   std::unique_ptr<Scratch> scratch_;
 
