@@ -185,8 +185,12 @@ bool Bzip2ReaderBase::ReadInternal(size_t min_length, size_t max_length,
 
 void Bzip2ReaderBase::ExactSizeReached() {
   if (decompressor_ == nullptr) return;
+  const Position pos_before = limit_pos();
   char buffer[1];
-  if (ABSL_PREDICT_FALSE(Bzip2ReaderBase::ReadInternal(1, 1, buffer))) {
+  const bool read_ok = Bzip2ReaderBase::ReadInternal(1, 1, buffer);
+  // `buffer` is discarded; restore `limit_pos()` before `Fail()` annotates it.
+  set_limit_pos(pos_before);
+  if (ABSL_PREDICT_FALSE(read_ok)) {
     decompressor_.reset();
     Fail(absl::FailedPreconditionError(
         "Uncompressed size reached but more data can be decompressed, "
